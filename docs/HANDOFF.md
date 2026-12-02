@@ -1,6 +1,6 @@
 # BlindCurve operator handoff
 
-**3 December 2026. Phase 3A startup and healthy responses are operator-verified.** Phase 2 prototype acceptance remains complete based on the operator's Android regression on the physical OnePlus CPH2767.
+**3 December 2026. Phase 3A acceptance complete.** Phase 3B is implemented and awaits full verification. Phase 2 prototype acceptance remains complete based on the operator's Android regression on the physical OnePlus CPH2767.
 
 Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [Android setup guide](../android/README.md). The historical [Phase 0 specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md), [original review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available. Reuse them when relevant.
 
@@ -74,8 +74,15 @@ From `D:\BlindCurve\android`, use the configured Android Studio JDK and run:
 - Phase 3A uses Java 21, Spring Boot, JDBC, Flyway and a persistent local PostGIS database. Bootstrap, schema migration and runtime access use separate database roles. Runtime access supports health and the internal nearby road-candidate query.
 - Report review and independently sourced zone verification have separate records and status. Synthetic fixtures exist only under test resources. Verification of provenance evidence, moderator activity, publication and offline validity require later milestones.
 - The operator started the PostGIS container and Spring Boot and confirmed successful responses from both Postman health endpoints. PostgreSQL initially rejected the JVM timezone `Asia/Calcutta`. Launching with `-Duser.timezone=UTC` resolved the failure. The project launcher and Maven forks now apply UTC at JVM startup, and the application sets it before Spring initializes.
-- The agent built the packaged JAR, confirmed five passing unit tests under UTC, and ran fixture-based checks of both PowerShell launch modes. The existing Failsafe report shows a Flyway connection setup error from before the fix. A fresh UTC integration run, persistent Flyway history and live database stop and recovery remain open. The agent's Docker engine access was denied. Follow the [backend verification commands](../backend/README.md) on the operator workstation.
-- Phase 3B requires explicit approval. Its first design boundary is authenticated submission, audited moderation and independently verified geometry. Phase 3A adds no field evidence for real-road coverage, GPS uncertainty or safety acceptance.
+- The operator verified Maven verify BUILD SUCCESS with 5 unit and 8 Failsafe PostgreSQL/PostGIS tests passed, 0 failures, 0 errors and 0 skipped. Testcontainers connected to Docker Desktop and PostgreSQL 17.12 was operational. Flyway V1 and V2 succeeded, preserved history and re-entered successfully. UTC and the packaged launcher worked. Spring Boot listened on 8080. Both health endpoints returned HTTP 200 UP, changed to HTTP 503 DOWN during the database outage and recovered to HTTP 200 UP after database restart with the same Spring Boot process.
+- Phase 3A adds no field evidence for real-road coverage, GPS uncertainty or safety acceptance.
+
+## Phase 3B handoff
+
+- V3–V5 add authentication, private reports, audited review and evidence-bound publication. The [operator guide](../backend/PHASE-3B.md) has the local JWT setup, Maven commands, role provisioning and Postman walkthrough. Use the existing volume and credentials.
+- The [independent review record](designs/phase-3b-security-review.md) documents findings and code corrections. The [Android integration contract](PHASE-3C-ANDROID-CONTRACT.md) defines the future client boundary.
+- The operator resolved Spring Security and JWT dependencies, compiled all 18 main Java files, and passed all 8 unit tests including JWT policy. Testcontainers connected to Docker Desktop. Flyway V1-V5 applied and re-entered successfully, and the persistent database shows all five migrations successful. Spring Boot started on port 8080 in 7.463 seconds. The initial verify ran 12 integration cases, with 10 passed and 2 assertion failures, 0 errors and 0 skipped.
+- The correction checks all four GiST indexes and isolates the moderation road draft geographically from the candidate test. The agent recompiled the tests and passed all 8 unit tests. Docker Desktop denied engine access, so run the two targeted Failsafe checks and complete Maven verify using the [operator commands](../backend/PHASE-3B.md#windows-operator-check). The guide explains how to register the moderator and administrator before updating their database roles. Positive publication still requires independently approved evidence. Phase 3C requires explicit approval.
 
 ## Remaining limitations and evidence gates
 

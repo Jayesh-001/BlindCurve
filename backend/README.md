@@ -1,6 +1,6 @@
 # BlindCurve backend
 
-Phase 3A is a local Spring Boot modular monolith backed by PostgreSQL and PostGIS. The HTTP surface consists of two health endpoints. Open the [architecture](../docs/ARCHITECTURE.md), [decisions](../docs/DECISIONS.md) and [handoff](../docs/HANDOFF.md) for the hazard data and acceptance boundaries.
+BlindCurve runs locally as a Spring Boot modular monolith backed by PostgreSQL and PostGIS. Phase 3B adds bearer authentication, private community reports, moderation, and verified hazard distribution. Follow the [Phase 3B API and operator guide](PHASE-3B.md) to add the local signing key to the existing .env before starting. The guide links the Postman collection and the Android integration contract.
 
 | Component | Version |
 | --- | --- |
@@ -94,7 +94,7 @@ For a database outage check, leave Java running. Stop only `db` with `docker com
 1. Open `D:\BlindCurve\backend\pom.xml` as a Maven project in its own window.
 2. In **File → Project Structure → Project**, set **SDK** to the detected Temurin 21 directory and use the project language level from Maven.
 3. In **Settings → Build, Execution, Deployment → Build Tools → Maven**, select the Maven Wrapper. In **Maven → Runner**, set **JRE** to the project JDK. In **Maven → Importing**, select **Project JDK** if IDEA needs an importer selection. Keep the Android project open separately in Android Studio with its existing Gradle JDK.
-4. Use the launcher in IDEA's terminal, or create a private Run Configuration for `com.blindcurve.backend.BlindCurveBackendApplication` with project JDK 21 and the local profile. In **Modify options → Add VM options**, enter `-Duser.timezone=UTC`. Set the app and migration passwords from `.env` in **Environment variables**, plus any custom `BC_DB_URL`, `BC_DB_PORT` or `BC_HTTP_PORT`. Use the same VM option for JUnit configurations run directly by IntelliJ. [IntelliJ Maven SDK settings](https://www.jetbrains.com/help/idea/maven-support.html).
+4. Use the launcher in IDEA's terminal, or create a private Run Configuration for `com.blindcurve.backend.BlindCurveBackendApplication` with project JDK 21 and the local profile. In **Modify options → Add VM options**, enter `-Duser.timezone=UTC`. Set the app and migration passwords and `BC_JWT_SECRET` from `.env` in **Environment variables**, plus any custom `BC_DB_URL`, `BC_DB_PORT` or `BC_HTTP_PORT`. Use the same VM option for JUnit configurations run directly by IntelliJ. [IntelliJ Maven SDK settings](https://www.jetbrains.com/help/idea/maven-support.html).
 
 ## Packages and persistence
 
@@ -114,6 +114,9 @@ The database is `blindcurve`. The PostGIS image installs PostGIS in `public` on 
 | --- | --- |
 | `V1__hazard_foundation.sql` | UUID-backed community report pins, versioned road centerlines and hazard zone records. Includes data constraints, GiST indexes on geography expressions and update timestamp triggers. |
 | `V2__runtime_read_privileges.sql` | Schema usage and SELECT on road geometry versions for the runtime account. |
+| `V3__accounts_and_refresh.sql` | Accounts, hashed refresh tokens, session families and authority changes. |
+| `V4__community_report_ownership.sql` | Private submitted reports, idempotency and owner/query indexes. |
+| `V5__review_and_publication.sql` | Audited moderation, independent evidence, versioned publications, and revocations. |
 
 All feature coordinates use 2D EPSG:4326 with longitude first (X), latitude second (Y), in degrees. GiST indexes and proximity queries cast to PostGIS geography so distance and radius use metres. A spatial candidate can be on a separate road or switchback. Road identity and approaches require independent evidence.
 
@@ -125,4 +128,4 @@ A report has its own review state and point provenance. A zone references a spec
 
 Keep the Java and database bindings on loopback. The two health endpoints use unauthenticated HTTP, and the local database connection uses password authentication without TLS. The local Java process receives the migration password for startup Flyway runs. Docker administrators and other processes running as your user can inspect environment values. Keep `.env` private and avoid printing rendered Compose configuration. The HTTP app collects no location data. Phase 3B must introduce authentication at the HTTP boundary, authorization and audit around moderation, and explicit database grants for new operations before enabling mutations.
 
-On 3 December 2026 the operator confirmed that PostGIS and Spring Boot started and both Postman health requests succeeded after launching Java with UTC. A fresh Maven package build and five unit tests passed under UTC. Both PowerShell launch modes passed fixture-based checks. The earlier Failsafe run stopped during Flyway setup on the timezone error. A fresh UTC Failsafe run, inspection of persistent Flyway history, and a live database outage and recovery check remain open. The agent's Docker engine access was denied.
+Phase 3A passed operator acceptance with 13 Maven tests, successful Flyway validation and re-entry, and live database outage recovery without restarting Spring Boot. See the [project progress](../docs/PROGRESS.md) for Phase 3B test results and acceptance status.

@@ -16,7 +16,7 @@ if (!(Test-Path -LiteralPath $envFile -PathType Leaf)) {
 }
 
 $settings = @{}
-$allowed = 'BC_DB_APP_PASSWORD|BC_DB_MIGRATION_PASSWORD|BC_DB_URL|BC_DB_PORT|BC_HTTP_PORT'
+$allowed = 'BC_DB_APP_PASSWORD|BC_DB_MIGRATION_PASSWORD|BC_DB_URL|BC_DB_PORT|BC_HTTP_PORT|BC_JWT_SECRET'
 foreach ($line in Get-Content -LiteralPath $envFile) {
     if ($line -cmatch "^\s*($allowed)\s*=(.*)$") {
         $settings[$Matches[1]] = $Matches[2]

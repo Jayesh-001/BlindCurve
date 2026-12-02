@@ -19,4 +19,6 @@ BlindCurve is an experimental advisory concept. A device can observe only the in
 
 Some controls have implementation and deterministic test coverage. No field validation, risk acceptance or safety approval has been recorded.
 
+Phase 3B adds separate review and publication evidence, synthetic exclusion, regional validity and online invalidations for H7, H9 and H10. A proximity candidate cannot prove branch identity or visibility. An empty snapshot indicates unknown coverage. Real-road directional evidence and Phase 3C expiry and invalidation tests remain necessary.
+
 The [review ledger](designs/phase-0/goldfish_review_report.md) adds required cases for understated terminal speed, same-slab false meetings, stopped participants, full suspension, muted cues, expired authority and cross-transport chronology. The [handoff](HANDOFF.md) records residual limitations and verification boundaries.

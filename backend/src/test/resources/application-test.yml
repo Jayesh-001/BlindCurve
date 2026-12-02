@@ -6,3 +6,4 @@ spring:
     password: ${BC_DB_MIGRATION_PASSWORD:}
 server:
   port: 0
+BC_JWT_SECRET: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=

@@ -29,6 +29,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(status).body(problem(status));
     }
 
+    @ExceptionHandler(ApiFailure.class)
+    ResponseEntity<ProblemDetail> applicationFailure(ApiFailure failure) {
+        return ResponseEntity.status(failure.status())
+                .body(ProblemDetail.forStatusAndDetail(failure.status(), failure.getMessage()));
+    }
+
     private static ProblemDetail problem(HttpStatusCode status) {
         String detail = switch (status.value()) {
             case 400 -> "The request is invalid.";
