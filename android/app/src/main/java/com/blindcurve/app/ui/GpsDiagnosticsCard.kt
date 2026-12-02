@@ -36,10 +36,10 @@ internal fun GpsDiagnosticsCard(gps: GpsDiagnostics, openDeviceLocationSettings:
     }
 }
 
-private fun Number?.display(decimals: Int, unit: String = ""): String =
+internal fun Number?.display(decimals: Int, unit: String = ""): String =
     if (this == null) "Unknown" else String.format(Locale.getDefault(), "%.${decimals}f%s", toDouble(), unit)
 
-private fun GpsStatus.label(): String = when (this) {
+internal fun GpsStatus.label(): String = when (this) {
     GpsStatus.STOPPED -> "GPS unavailable · diagnostics off"
     GpsStatus.WAITING -> "Waiting for a fresh location fix"
     GpsStatus.AVAILABLE -> "Location available"

@@ -30,7 +30,7 @@ import androidx.navigation.compose.rememberNavController
 import com.blindcurve.app.domain.GpsDiagnostics
 import com.blindcurve.app.domain.InternetStatus
 import com.blindcurve.app.domain.LocationAccess
-import com.blindcurve.app.domain.TripPreview
+import com.blindcurve.app.domain.TripState
 
 private enum class Screen(val title: String) {
     HOME("BlindCurve"),
@@ -69,6 +69,10 @@ fun BlindCurveApp(
     internet: InternetStatus,
     locationAccess: LocationAccess,
     gps: GpsDiagnostics,
+    trip: TripState,
+    tripNotificationsVisible: Boolean,
+    startTrip: () -> Unit,
+    endTrip: () -> Unit,
     startDiagnostics: () -> Unit,
     stopDiagnostics: () -> Unit,
     requestLocation: () -> Unit,
@@ -80,7 +84,6 @@ fun BlindCurveApp(
         val entry by navigation.currentBackStackEntryAsState()
         val route = entry?.destination?.route
         val screen = Screen.entries.firstOrNull { it.name == route } ?: Screen.HOME
-        var trip by rememberSaveable { mutableStateOf(TripPreview.IDLE) }
         LaunchedEffect(screen) {
             if (screen != Screen.HOME) stopDiagnostics()
         }
@@ -114,6 +117,7 @@ fun BlindCurveApp(
                         internet = internet,
                         locationAccess = locationAccess,
                         trip = trip,
+                        tripNotificationsVisible = tripNotificationsVisible,
                         gps = gps,
                         openSearch = { navigation.navigate(Screen.SEARCH.name) },
                         openReport = { navigation.navigate(Screen.REPORT.name) },
@@ -121,8 +125,8 @@ fun BlindCurveApp(
                         stopDiagnostics = stopDiagnostics,
                         openPermissionSettings = openPermissionSettings,
                         openDeviceLocationSettings = openDeviceLocationSettings,
-                        startTrip = { trip = trip.start() },
-                        endTrip = { trip = trip.end() },
+                        startTrip = startTrip,
+                        endTrip = endTrip,
                     )
                 }
                 composable(Screen.SEARCH.name) { DestinationSearchScreen() }
@@ -139,7 +143,8 @@ fun BlindCurveApp(
 private fun HomeScreen(
     internet: InternetStatus,
     locationAccess: LocationAccess,
-    trip: TripPreview,
+    trip: TripState,
+    tripNotificationsVisible: Boolean,
     gps: GpsDiagnostics,
     openSearch: () -> Unit,
     openReport: () -> Unit,
@@ -181,11 +186,13 @@ private fun HomeScreen(
 
         MapPlaceholder()
 
-        if (gps.active) {
+        TripControls(trip, locationAccess, tripNotificationsVisible, startTrip, endTrip, openPermissionSettings)
+
+        if (!trip.ownsLocation && gps.active) {
             FilledTonalButton(onClick = stopDiagnostics, modifier = Modifier.fillMaxWidth()) {
                 Text("Stop GPS diagnostics")
             }
-        } else {
+        } else if (!trip.ownsLocation) {
             FilledTonalButton(
                 onClick = {
                     if (locationAccess == LocationAccess.BLOCKED) openPermissionSettings()
@@ -195,14 +202,7 @@ private fun HomeScreen(
             ) { Text("Current location") }
         }
         LocationStatus(locationAccess, openPermissionSettings)
-        GpsDiagnosticsCard(gps, openDeviceLocationSettings)
-
-        if (trip == TripPreview.ACTIVE) {
-            Text("Trip preview active. Trip tracking and warnings are unavailable.")
-            Button(onClick = endTrip, modifier = Modifier.fillMaxWidth()) { Text("End trip") }
-        } else {
-            Button(onClick = startTrip, modifier = Modifier.fillMaxWidth()) { Text("Start trip") }
-        }
+        if (!trip.ownsLocation) GpsDiagnosticsCard(gps, openDeviceLocationSettings)
 
         OutlinedButton(onClick = openReport, modifier = Modifier.fillMaxWidth()) {
             Text("Report hazard")

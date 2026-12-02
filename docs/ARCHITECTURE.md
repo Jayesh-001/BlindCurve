@@ -9,7 +9,7 @@ The product is a native Kotlin and Jetpack Compose Android app for route preview
 | Map presentation | Interactive Google Maps SDK rendering, map selection gestures and presentation of permitted overlays. |
 | Destination search | Places SDK adapter returns selectable results and reports lookup failures. |
 | Route selection | Routes API returns display-only route options, distances and ETAs. Optional handoff opens Google Maps using a documented URL; another app can recalculate its route. |
-| Trip management | User-owned start/end and foreground-service lifecycle; a trip can continue locally without a route preview. |
+| Trip management | One process-local trip session drives Home and the location foreground service. The visible Activity starts the service after explicit confirmation. The service promotes before collecting location and owns tracking until the trip ends. |
 | Location tracking | The existing `LocationTracker` exposes events from fused location, with Android provider fallback when Play services is unavailable. Phase 2B uses foreground diagnostics only. Phase 2C adds the user-started location foreground service for active trips. |
 | Hazard reporting | Report-pin and report history UI. Apply stationary or passenger interaction policy to pin, form and submit entry points. |
 | Offline hazard repository | Room stores independent verified bundles and separate report records. Sync over Retrofit or OkHttp; replace the active bundle atomically after verification. |
@@ -21,6 +21,8 @@ The product is a native Kotlin and Jetpack Compose Android app for route preview
 Phase 2A uses a single application module with Compose UI, Android platform adapters and domain interfaces. The table describes feature boundaries as implementations are added.
 
 Phase 2B separates the Android callback adapter, domain fix validation and cadence measurement, diagnostics session, ViewModel and Compose. The session holds the latest usable fix in memory, uses monotonic elapsed time for age, and clears fixes on stop or permission change. The diagnostics timer and provider callbacks stop when Home loses foreground. Diagnostics have no map, internet-status or trip-preview dependency.
+
+Phase 2C shares that adapter between diagnostics and trips under exclusive ownership. Fused cleanup chains callback removal after registration finishes and blocks new acquisition while removal remains unconfirmed. A provider availability signal alone cannot restore an old fix. Trips use the diagnostic freshness policy for display and estimated distance. Future warning consumers must apply their own tighter freshness criteria. Service, UI and notification state are process-local, and process death leaves the next launch idle.
 
 ## Local warning and map boundary
 

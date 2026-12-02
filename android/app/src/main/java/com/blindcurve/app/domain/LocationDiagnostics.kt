@@ -81,9 +81,9 @@ internal class FixAssessment(
     }
 
     private fun updateStatus(status: ProviderStatus, nowNanos: Long) {
-        providerStatus = status
         if (status == ProviderStatus.STARTING || status == ProviderStatus.DISABLED ||
-            status == ProviderStatus.PERMISSION_CHANGED
+            status == ProviderStatus.PERMISSION_CHANGED ||
+            (status == ProviderStatus.UNAVAILABLE && providerStatus != ProviderStatus.UNAVAILABLE)
         ) {
             earliestAcquisition = nowNanos
             latest = null
@@ -91,6 +91,7 @@ internal class FixAssessment(
             staleAtNanos = null
             arrivals.clear()
         }
+        providerStatus = status
     }
 
     private fun acceptFix(observation: LocationObservation.Fix, nowNanos: Long) {

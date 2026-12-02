@@ -22,7 +22,7 @@ For a PowerShell build, use the wrapper from this directory. Set `JAVA_HOME` to 
 
 After a successful build, the APK is at `app\build\outputs\apk\debug\app-debug.apk`. The unit tests exercise permission classification and trip-preview state.
 
-The operator verified the Phase 2A debug build, Gradle unit tests and lint (0 errors, 9 warnings), plus installation and launch on a OnePlus CPH2767 running Android 16. Phase 2B's Gradle and physical-device checks remain open. See [progress](../docs/PROGRESS.md) and [handoff](../docs/HANDOFF.md).
+The corrected Phase 2B build and essential stationary GPS smoke test passed on the OnePlus CPH2767 running Android 16. See [progress](../docs/PROGRESS.md) and [handoff](../docs/HANDOFF.md) for evidence and the current Phase 2C verification status.
 
 ## Phase 2B device acceptance
 
@@ -47,5 +47,21 @@ Run the following while safely stationary. Record states and approximate fix age
 | Check launcher, system light/dark themes, Destination Search, Report a Hazard and trip-preview start/end. | The launcher icon is visible, status-bar icons are readable, and the Phase 2A placeholder screens and trip-preview controls still work. |
 
 The requested interval is 1 second with experimental 5-second stale, 10-second missing and 50 m accuracy thresholds. GPS delivery varies with device and environment, especially during offline cold starts. The app keeps only the current diagnostic fix in memory and does not transmit it.
+
+## Phase 2C targeted device acceptance
+
+Rebuild with the wrapper command above and install the resulting debug APK. Use a stationary setup for controls and a controlled passenger test for motion. Leave precise coordinates out of reports.
+
+| Check | Expected result |
+| --- | --- |
+| Start with location disabled or permission denied, then enable location and start again. | No false active state. After any permission prompt, return to Home and explicitly confirm Start trip again. |
+| Allow notifications, start a trip, then press Home, open another app, lock the screen and return. | Ongoing notification, advancing elapsed time, and fresh updates when location is available. The app returns to the same session. Rotate and confirm the same behavior. The notification shows tracking status and no coordinates. |
+| End from the notification and from Home in separate trips. Try rapid start/end and a diagnostics-to-trip handoff. | One session and subscription at a time. Ending clears the fix and removes the notification. A later trip starts with a new session. |
+| Deny notifications and repeat Start. | Android 13+ may show the service only under Active apps. Home explains how to end the trip when drawer notifications are off. |
+| Disable location during a trip, restore it, then revoke location permission in a separate run. | Device location loss hides the fix and degrades the trip. A usable new fix restores quality. Permission revocation ends tracking or the OS kills the app. Opening the app after process death is idle. |
+| Disconnect internet, restore it, and test a controlled route with a deliberate location gap. | Internet status changes independently. Distance grows only from eligible observations and does not bridge a missing-data gap. |
+| Force-stop the app during a trip and launch it again. | The app is idle with no restored trip or coordinates. The service never starts itself. |
+
+Trip distance sums short, straight-line segments. Each endpoint must have reported horizontal accuracy of 25 m or better and credible motion. The estimator rejects gaps over 3 seconds, small movement consistent with drift, and implausible jumps (over 60 m/s or inconsistent with the reported speeds). Slow movement and curves can be undercounted. The one-second target is a request, and the UI reports delivered cadence. Android or OEM battery management can throttle or end tracking, including while locked. A new trip always requires user action. Full Phase 2 manual regression follows Phase 2D.
 
 [Android hardware-device setup](https://developer.android.com/studio/run/device) · [AGP 9.2 compatibility](https://developer.android.com/build/releases/agp-9-2-0-release-notes) · [Gradle Java compatibility](https://docs.gradle.org/current/userguide/compatibility.html)

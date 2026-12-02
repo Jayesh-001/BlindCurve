@@ -25,7 +25,10 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -36,10 +39,32 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 
 internal class AndroidLocationTracker(private val context: Context) : LocationTracker {
     private val manager = context.getSystemService(LocationManager::class.java)
+    private class FusedRemoval(val remove: () -> Task<Void>, var attempt: Task<Void>)
+    private var pendingFusedRemoval: FusedRemoval? = null
+
+    fun hasUnconfirmedRemoval(): Boolean = pendingFusedRemoval?.attempt?.isSuccessful == false
+
+    private suspend fun confirmPreviousRemoval(retryFailed: Boolean = true): Boolean {
+        val pending = pendingFusedRemoval ?: return true
+        val confirmed = withTimeoutOrNull(3_000) {
+            pending.attempt.awaitSettlement()
+            if (retryFailed && !pending.attempt.isSuccessful) {
+                pending.attempt = pending.remove()
+                pending.attempt.awaitSettlement()
+            }
+            pending.attempt.isSuccessful
+        } == true
+        if (confirmed) pendingFusedRemoval = null
+        return confirmed
+    }
 
     private sealed interface Source {
         data class Inactive(val status: ProviderStatus) : Source
@@ -101,6 +126,10 @@ internal class AndroidLocationTracker(private val context: Context) : LocationTr
 
     @SuppressLint("MissingPermission") // Foreground access is checked before registration and on delivery.
     private fun fusedUpdates(access: LocationAccess, intervalMillis: Long): Flow<LocationObservation> = callbackFlow {
+        if (!confirmPreviousRemoval()) {
+            close(ProviderRegistrationException(IllegalStateException("Location callback removal is unconfirmed")))
+            return@callbackFlow
+        }
         val client = LocationServices.getFusedLocationProviderClient(context)
         val priority = if (access == LocationAccess.PRECISE) Priority.PRIORITY_HIGH_ACCURACY
         else Priority.PRIORITY_BALANCED_POWER_ACCURACY
@@ -110,15 +139,17 @@ internal class AndroidLocationTracker(private val context: Context) : LocationTr
             .setMaxUpdateDelayMillis(0)
             .setWaitForAccurateLocation(false)
             .build()
-        val cancelled = AtomicBoolean(false)
+        val accepting = AtomicBoolean(true)
         val callback = object : LocationCallback() {
             override fun onLocationAvailability(availability: LocationAvailability) {
+                if (!accepting.get()) return
                 val status = if (availability.isLocationAvailable) ProviderStatus.READY
                 else ProviderStatus.UNAVAILABLE
                 trySend(LocationObservation.Status(status))
             }
 
             override fun onLocationResult(result: LocationResult) {
+                if (!accepting.get()) return
                 if (!hasAccess(access)) {
                     trySend(LocationObservation.Status(ProviderStatus.PERMISSION_CHANGED))
                     return
@@ -127,12 +158,8 @@ internal class AndroidLocationTracker(private val context: Context) : LocationTr
                 result.locations.forEach { trySend(it.toObservation(arrival)) }
             }
         }
-        try {
+        val registration = try {
             client.requestLocationUpdates(request, callback, Looper.getMainLooper())
-                .addOnSuccessListener {
-                    // Cancellation can race an in-flight registration.
-                    if (cancelled.get()) client.removeLocationUpdates(callback)
-                }
                 .addOnFailureListener { failure ->
                     if (failure is SecurityException) {
                         trySend(LocationObservation.Status(ProviderStatus.PERMISSION_CHANGED))
@@ -144,11 +171,26 @@ internal class AndroidLocationTracker(private val context: Context) : LocationTr
         } catch (_: SecurityException) {
             trySend(LocationObservation.Status(ProviderStatus.PERMISSION_CHANGED))
             close()
+            return@callbackFlow
         }
 
-        awaitClose {
-            cancelled.set(true)
-            client.removeLocationUpdates(callback)
+        try {
+            awaitClose { accepting.set(false) }
+        } finally {
+            accepting.set(false)
+            // Register and remove are asynchronous. Chain removal after registration settles.
+            val remove = {
+                registration.continueWithTask { result ->
+                    if (result.isSuccessful) client.removeLocationUpdates(callback) else Tasks.forResult<Void>(null)
+                }
+            }
+            val withRetry = remove().continueWithTask { result ->
+                if (result.isSuccessful) result else remove()
+            }
+            pendingFusedRemoval = FusedRemoval(remove, withRetry)
+            withContext(NonCancellable) {
+                confirmPreviousRemoval(retryFailed = false)
+            }
         }
     }
 
@@ -156,6 +198,10 @@ internal class AndroidLocationTracker(private val context: Context) : LocationTr
     private fun platformUpdates(
         provider: String, intervalMillis: Long, access: LocationAccess,
     ): Flow<LocationObservation> = callbackFlow {
+        if (!confirmPreviousRemoval()) {
+            close(ProviderRegistrationException(IllegalStateException("Location callback removal is unconfirmed")))
+            return@callbackFlow
+        }
         val locationManager = checkNotNull(manager)
         val listener = object : LocationListenerCompat {
             override fun onLocationChanged(location: Location) {
@@ -179,6 +225,10 @@ internal class AndroidLocationTracker(private val context: Context) : LocationTr
     }
 
     private class ProviderRegistrationException(cause: Throwable) : RuntimeException(cause)
+}
+
+private suspend fun Task<Void>.awaitSettlement(): Unit = suspendCancellableCoroutine { continuation ->
+    addOnCompleteListener { continuation.resume(Unit) }
 }
 
 private fun Location.toObservation(receivedAtNanos: Long): LocationObservation.Fix {

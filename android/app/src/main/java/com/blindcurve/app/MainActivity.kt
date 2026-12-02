@@ -1,12 +1,13 @@
 package com.blindcurve.app
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,7 +24,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.blindcurve.app.domain.GpsStatus
 import com.blindcurve.app.domain.InternetStatus
 import com.blindcurve.app.domain.LocationAccess
-import com.blindcurve.app.platform.AndroidLocationTracker
+import com.blindcurve.app.platform.TripRuntime
+import com.blindcurve.app.platform.TripTrackingService
 import com.blindcurve.app.platform.internetStatus
 import com.blindcurve.app.ui.BlindCurveApp
 import com.blindcurve.app.ui.LocationDiagnosticsViewModel
@@ -32,8 +34,12 @@ import kotlinx.coroutines.flow.flowOf
 class MainActivity : ComponentActivity() {
     private lateinit var diagnostics: LocationDiagnosticsViewModel
     private var locationAccess by mutableStateOf(LocationAccess.NONE)
+    private var tripNotificationsVisible by mutableStateOf(true)
     private var resumed = false
     private var startAfterPermission = false
+    private val requestTripNotifications = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refreshTripNotificationAccess() }
 
     private val requestLocation = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -53,10 +59,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         diagnostics = ViewModelProvider(this, viewModelFactory {
             initializer {
-                LocationDiagnosticsViewModel(
-                    AndroidLocationTracker(applicationContext),
-                    SystemClock::elapsedRealtimeNanos,
-                )
+                LocationDiagnosticsViewModel(TripRuntime.diagnostics(applicationContext))
             }
         })[LocationDiagnosticsViewModel::class.java]
         refreshLocationAccess()
@@ -65,6 +68,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val internet by connectivity.collectAsStateWithLifecycle(InternetStatus.CHECKING)
             val gps by diagnostics.diagnostics.collectAsStateWithLifecycle()
+            val trip by TripRuntime.session.state.collectAsStateWithLifecycle()
             LaunchedEffect(gps.status) {
                 if (gps.status == GpsStatus.PERMISSION_CHANGED) refreshLocationAccess()
             }
@@ -72,6 +76,10 @@ class MainActivity : ComponentActivity() {
                 internet = internet,
                 locationAccess = locationAccess,
                 gps = gps,
+                trip = trip,
+                tripNotificationsVisible = tripNotificationsVisible,
+                startTrip = ::startTrip,
+                endTrip = TripRuntime::stop,
                 startDiagnostics = ::startDiagnostics,
                 stopDiagnostics = diagnostics::stop,
                 requestLocation = ::requestLocationPermissions,
@@ -90,6 +98,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumed = true
         refreshLocationAccess()
+        refreshTripNotificationAccess()
         startIfReady()
     }
 
@@ -100,6 +109,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startDiagnostics() {
+        if (TripRuntime.session.state.value.ownsLocation) return
         refreshLocationAccess()
         when (locationAccess) {
             LocationAccess.BLOCKED -> return
@@ -121,8 +131,33 @@ class MainActivity : ComponentActivity() {
     private fun startIfReady() {
         if (startAfterPermission && resumed && locationAccess.canTrack) {
             startAfterPermission = false
-            diagnostics.start(locationAccess)
+            if (!TripRuntime.session.state.value.ownsLocation) diagnostics.start(locationAccess)
         }
+    }
+
+    private fun startTrip() {
+        if (!resumed || TripRuntime.session.state.value.ownsLocation) return
+        refreshLocationAccess()
+        if (!locationAccess.canTrack) {
+            if (locationAccess == LocationAccess.NONE) requestLocationPermissions()
+            return
+        }
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS) &&
+            !preferences.getBoolean(TRIP_NOTIFICATION_REQUESTED, false)
+        ) {
+            preferences.edit().putBoolean(TRIP_NOTIFICATION_REQUESTED, true).apply()
+            requestTripNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        startAfterPermission = false
+        TripRuntime.start(this)
+    }
+
+    private fun refreshTripNotificationAccess() {
+        val manager = getSystemService(NotificationManager::class.java)
+        tripNotificationsVisible = manager?.areNotificationsEnabled() == true &&
+            manager.getNotificationChannel(TripTrackingService.CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     private fun refreshLocationAccess() {
@@ -144,5 +179,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val PREVIOUSLY_DENIED = "foreground_location_denied"
+        const val TRIP_NOTIFICATION_REQUESTED = "trip_notification_requested"
     }
 }

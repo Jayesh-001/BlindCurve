@@ -1,6 +1,6 @@
 # BlindCurve operator handoff
 
-**2 December 2026. Phase 2B stabilization checkpoint.** The operator verified the debug APK, tests and OnePlus UI before the Fragment correction. Post-correction checks and live GPS acquisition on the device remain open. Phase 2C requires separate approval.
+**2 December 2026. Phase 2C implementation checkpoint.** The corrected Phase 2B build, lint and physical-device GPS check passed. Phase 2C standalone checks passed. Gradle, lint and physical-device trip checks remain open.
 
 Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [Android setup guide](../android/README.md). The historical [Phase 0 specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md), [original review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available. Reuse them when relevant.
 
@@ -17,16 +17,22 @@ Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [And
 - From Home, **Current location** opens stationary-use confirmation and starts an in-memory foreground diagnostic session. Stop, leaving Home, or activity pause clears the observations. Trip Preview still has its own controls. Live vehicle detection remains unavailable.
 - The default request interval is 1 second. Configurable diagnostic thresholds are 5 seconds for stale fixes, 10 seconds for missing observations and 50 m for poor horizontal accuracy. The cadence display uses recent delivered, distinct, accepted observations. Fused fixes can include sources other than GNSS, and approximate or offline delivery may be slower or unavailable.
 - The operator built the debug APK and installed it on the OnePlus CPH2767 before the dependency correction. Home, Settings, dark theme and status-bar contrast passed. The apparent duplication was a scrolling screenshot artifact. The Gradle XML reports corroborate 15 passed, 0 failed and 0 skipped. Earlier agent checks also passed for standalone Kotlin/JUnit, Compose UI and ViewModel compilation, and AAPT2 resource linking.
-- The pre-correction lint report contains one fatal finding and 13 warnings. The fatal finding, `InvalidFragmentVersionForActivityResult`, identified transitive Fragment 1.1.0. The app now constrains Fragment to at least 1.3.0 without changing the permission or GPS code. Run the commands below to confirm the resolved dependency and check build and lint.
-- The agent's verification attempts stopped at a Gradle cache lock and then a daemon connection failure with a writable cache. Google Maven DNS was also unavailable in the agent environment.
-- Live GPS acquisition remains unverified. Check that a fresh fix arrives and that coordinates clear on pause, disabled location services and permission changes. Carry forward the remaining [Android device checks](../android/README.md) and run the full Phase 2 manual regression after Phase 2D. Keep test notes free of precise coordinates.
+- The corrected debug APK passed archive integrity and contains Fragment 1.3.0. The agent read the post-correction Gradle reports, which show 15 unit tests, 0 failures, 0 errors and 0 skipped, plus lint with 0 errors and 13 warnings. `InvalidFragmentVersionForActivityResult` is absent.
+- The operator confirmed live fixes on the corrected build on OnePlus CPH2767, Android 16, with precise location permission. Stationary observations were 7.1–11.1 m horizontal accuracy, about 100 ms fix age, 1.00 Hz received cadence, 0 km/h and Unknown travel bearing. Stop GPS diagnostics cleared readings. These preliminary observations carry no benchmark claim. Run full Phase 2 manual regression after Phase 2D.
 - Phase 2C covers active trip tracking and a foreground location service. Google Maps remains scheduled for Phase 5A with a separate approval path if brought forward.
+
+## Phase 2C checkpoint
+
+- Start from a visible Home screen after confirming and granting foreground location. The service promotes before acquiring fixes. Its ongoing notification shows tracking availability and has an End trip action. With notifications off, use Home to end a trip.
+- Home and the service share an in-memory trip state. One process-wide diagnostics session releases acquisition before a trip subscribes. The service clears fixes on stop, rejects callbacks during teardown, retries fused callback removal and reports failure if removal cannot be confirmed. New subscriptions wait for or retry that removal. A provider-ready event alone cannot revive the previous fix.
+- Independent review identified failed-promotion handling, fused cleanup and handoff races, stale-fix recovery and notification-denial behavior. The implementation addresses those paths. Physical-device lifecycle verification remains separate.
+- Agent checks passed for full Kotlin production and test source compilation with cached libraries, standalone AAPT2 resource linking, and 25 standalone JUnit tests. Gradle was blocked by a cache lock, then a daemon connection failure on retry. ADB failed to create its interrupt socketpair. These checks do not certify an installable Phase 2C APK.
+- Run the targeted [OnePlus trip smoke test](../android/README.md#phase-2c-targeted-device-acceptance) before signing off on locked-screen continuity, termination, disabled-location behavior and notification outcomes. Android and OEM settings may constrain background delivery. Phase 2D requires separate approval. Full Phase 2 manual regression follows Phase 2D.
 
 From `D:\BlindCurve\android`, use the configured Android Studio JDK and run:
 
 ```powershell
-.\gradlew.bat :app:dependencyInsight --dependency androidx.fragment:fragment --configuration debugRuntimeClasspath
-.\gradlew.bat :app:assembleDebug :app:lintDebug
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
 ## Phase 0 acceptance
