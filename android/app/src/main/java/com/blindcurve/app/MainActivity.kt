@@ -3,6 +3,7 @@ package com.blindcurve.app
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.ConnectivityManager
 import android.net.Uri
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
             val internet by connectivity.collectAsStateWithLifecycle(InternetStatus.CHECKING)
             val gps by diagnostics.diagnostics.collectAsStateWithLifecycle()
             val trip by TripRuntime.session.state.collectAsStateWithLifecycle()
+            val warnings by TripRuntime.warnings.collectAsStateWithLifecycle()
             LaunchedEffect(gps.status) {
                 if (gps.status == GpsStatus.PERMISSION_CHANGED) refreshLocationAccess()
             }
@@ -77,6 +79,8 @@ class MainActivity : ComponentActivity() {
                 locationAccess = locationAccess,
                 gps = gps,
                 trip = trip,
+                warnings = warnings,
+                debugDemoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
                 tripNotificationsVisible = tripNotificationsVisible,
                 startTrip = ::startTrip,
                 endTrip = TripRuntime::stop,

@@ -1,6 +1,6 @@
 # BlindCurve operator handoff
 
-**2 December 2026. Phase 2C implementation checkpoint.** The corrected Phase 2B build, lint and physical-device GPS check passed. Phase 2C standalone checks passed. Gradle, lint and physical-device trip checks remain open.
+**2 December 2026. Phase 2C closed.** The operator verified the Gradle debug build, unit-test task, lint and targeted foreground-service smoke test on OnePlus CPH2767, Android 16. Phase 2D is approved.
 
 Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [Android setup guide](../android/README.md). The historical [Phase 0 specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md), [original review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available. Reuse them when relevant.
 

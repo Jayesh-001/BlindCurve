@@ -31,6 +31,7 @@ import com.blindcurve.app.domain.GpsDiagnostics
 import com.blindcurve.app.domain.InternetStatus
 import com.blindcurve.app.domain.LocationAccess
 import com.blindcurve.app.domain.TripState
+import com.blindcurve.app.domain.bend.WarningView
 
 private enum class Screen(val title: String) {
     HOME("BlindCurve"),
@@ -65,11 +66,13 @@ private val blindCurveDarkColors = darkColorScheme(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BlindCurveApp(
+internal fun BlindCurveApp(
     internet: InternetStatus,
     locationAccess: LocationAccess,
     gps: GpsDiagnostics,
     trip: TripState,
+    warnings: WarningView,
+    debugDemoEnabled: Boolean,
     tripNotificationsVisible: Boolean,
     startTrip: () -> Unit,
     endTrip: () -> Unit,
@@ -117,6 +120,7 @@ fun BlindCurveApp(
                         internet = internet,
                         locationAccess = locationAccess,
                         trip = trip,
+                        warnings = warnings,
                         tripNotificationsVisible = tripNotificationsVisible,
                         gps = gps,
                         openSearch = { navigation.navigate(Screen.SEARCH.name) },
@@ -132,7 +136,8 @@ fun BlindCurveApp(
                 composable(Screen.SEARCH.name) { DestinationSearchScreen() }
                 composable(Screen.REPORT.name) { HazardReportScreen() }
                 composable(Screen.SETTINGS.name) {
-                    SettingsScreen(internet, locationAccess, requestLocation, openPermissionSettings)
+                    SettingsScreen(internet, locationAccess, requestLocation, openPermissionSettings,
+                        debugDemoEnabled && !trip.ownsLocation)
                 }
             }
         }
@@ -144,6 +149,7 @@ private fun HomeScreen(
     internet: InternetStatus,
     locationAccess: LocationAccess,
     trip: TripState,
+    warnings: WarningView,
     tripNotificationsVisible: Boolean,
     gps: GpsDiagnostics,
     openSearch: () -> Unit,
@@ -187,6 +193,7 @@ private fun HomeScreen(
         MapPlaceholder()
 
         TripControls(trip, locationAccess, tripNotificationsVisible, startTrip, endTrip, openPermissionSettings)
+        if (trip.tracking) WarningPanel(warnings)
 
         if (!trip.ownsLocation && gps.active) {
             FilledTonalButton(onClick = stopDiagnostics, modifier = Modifier.fillMaxWidth()) {
@@ -283,6 +290,7 @@ private fun SettingsScreen(
     locationAccess: LocationAccess,
     requestLocation: () -> Unit,
     openPermissionSettings: () -> Unit,
+    showSyntheticDemo: Boolean,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -296,6 +304,7 @@ private fun SettingsScreen(
         HorizontalDivider()
         Text(internet.label())
         Text("Live vehicle detection unavailable. Other traffic unknown.")
+        if (showSyntheticDemo) SyntheticBendDemo()
     }
 }
 

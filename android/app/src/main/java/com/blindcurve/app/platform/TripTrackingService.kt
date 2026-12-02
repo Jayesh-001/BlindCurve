@@ -14,6 +14,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.location.LocationManagerCompat
 import com.blindcurve.app.MainActivity
 import com.blindcurve.app.R
@@ -21,6 +22,7 @@ import com.blindcurve.app.domain.GpsStatus
 import com.blindcurve.app.domain.LocationAccess
 import com.blindcurve.app.domain.TripEndReason
 import com.blindcurve.app.domain.TripStatus
+import com.blindcurve.app.domain.bend.WarningSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class TripTrackingService : Service() {
@@ -35,6 +38,8 @@ class TripTrackingService : Service() {
     private val session get() = TripRuntime.session
     private var owner: String? = null
     private var tracking: Job? = null
+    private var warningWatchdog: Job? = null
+    private var warnings: WarningSession? = null
     private var promoted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -93,9 +98,28 @@ class TripTrackingService : Service() {
             return START_NOT_STICKY
         }
 
+        val hazardData = BendHazardRepository(applicationContext).forTrip()
+        val warningSession = WarningSession(
+            hazardData, hazardData?.let { OfflineAdvisoryAudio(applicationContext) },
+            SystemClock::elapsedRealtimeNanos, TripRuntime.warnings,
+        ) {
+            val trip = session.state.value
+            trip.id == id && trip.tracking &&
+                checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PERMISSION_GRANTED &&
+                manager?.let(LocationManagerCompat::isLocationEnabled) == true
+        }
+        warnings = warningSession
+        warningWatchdog = scope.launch {
+            while (true) {
+                warningSession.tick()
+                delay(100)
+            }
+        }
         tracking = scope.launch {
             try {
-                session.track(id, access, TripRuntime.tracker(applicationContext))
+                val tracker = TripRuntime.tracker(applicationContext)
+                if (hazardData == null) session.track(id, access, tracker, onWarningFix = warningSession::observe)
+                else session.track(id, access, tracker, intervalMillis = 200, onWarningFix = warningSession::observe)
                 session.requestStop(id, TripEndReason.TRACKING_FAILED)
             } catch (error: CancellationException) {
                 throw error
@@ -108,6 +132,7 @@ class TripTrackingService : Service() {
             session.state.collect { state ->
                 if (state.id != id) return@collect
                 if (state.status == TripStatus.STOPPING) {
+                    stopWarnings()
                     updateNotification(id, "Ending trip tracking")
                     tracking?.cancelAndJoin()
                     if (TripRuntime.hasUnconfirmedRemoval()) session.markCleanupUnconfirmed(id)
@@ -130,6 +155,7 @@ class TripTrackingService : Service() {
     }
 
     override fun onDestroy() {
+        stopWarnings()
         val cleanupInterrupted = tracking?.isCompleted == false || TripRuntime.hasUnconfirmedRemoval()
         scope.cancel()
         if (promoted) stopForeground(STOP_FOREGROUND_REMOVE)
@@ -138,6 +164,12 @@ class TripTrackingService : Service() {
             session.finish(it, TripEndReason.SERVICE_STOPPED)
         }
         super.onDestroy()
+    }
+
+    private fun stopWarnings() {
+        warningWatchdog?.cancel()
+        warnings?.close()
+        warnings = null
     }
 
     private fun failStart(id: String, reason: TripEndReason) {

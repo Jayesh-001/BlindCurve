@@ -9,13 +9,16 @@ import com.blindcurve.app.domain.DiagnosticsSession
 import com.blindcurve.app.domain.ExclusiveLocationTracker
 import com.blindcurve.app.domain.TripEndReason
 import com.blindcurve.app.domain.TripSession
+import com.blindcurve.app.domain.bend.WarningView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Process-local ownership. Accessed from the activity and service on the main thread. */
 internal object TripRuntime {
     val session = TripSession(SystemClock::elapsedRealtimeNanos, System::currentTimeMillis)
+    val warnings = MutableStateFlow(WarningView())
     private val diagnosticsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var diagnosticsSession: DiagnosticsSession? = null
     private var adapter: AndroidLocationTracker? = null

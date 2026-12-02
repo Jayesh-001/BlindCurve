@@ -1,0 +1,218 @@
+package com.blindcurve.app.platform
+
+import android.app.NotificationManager
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadataRetriever
+import android.media.SoundPool
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import com.blindcurve.app.domain.bend.AdvisoryAudio
+import com.blindcurve.app.domain.bend.AudioAvailability
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+
+/** Pre-renders a fixed sentence. Precise location and warning deadlines never enter TTS. */
+internal class OfflineAdvisoryAudio(context: Context) : AdvisoryAudio {
+    private val app = context.applicationContext
+    private val manager = app.getSystemService(AudioManager::class.java)
+    private val notification = app.getSystemService(NotificationManager::class.java)
+    private val handler = Handler(Looper.getMainLooper())
+    private val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    private var engine: TextToSpeech? = null
+    private var pool: SoundPool? = null
+    private var file: File? = null
+    private var sound = 0
+    private var stream = 0
+    private var durationMillis = 0L
+    private var focusHeld = false
+    private var closed = false
+    private var status = AudioAvailability.INITIALIZING
+    private var retryAfterMillis = 0L
+    private val finishPlayback = Runnable { stop() }
+    private val initTimeout = Runnable { makeUnavailable() }
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(attributes)
+        .setAcceptsDelayedFocusGain(false)
+        .setWillPauseWhenDucked(true)
+        .setOnAudioFocusChangeListener({ change ->
+            if (change < 0 && focusHeld && !closed) {
+                stop()
+                temporarilyBlocked(AudioAvailability.FOCUS_DENIED)
+            }
+        }, handler)
+        .build()
+
+    init {
+        handler.postDelayed(initTimeout, 15_000)
+        try {
+            engine = TextToSpeech(app) { result -> handler.post { initialize(result) } }
+        } catch (_: RuntimeException) {
+            makeUnavailable()
+        }
+    }
+
+    override fun availability(): AudioAvailability {
+        if (closed) return AudioAvailability.IDLE
+        if (status == AudioAvailability.INITIALIZING || status == AudioAvailability.UNAVAILABLE) return status
+        if (!canPlayByPolicy()) return AudioAvailability.SILENCED
+        if (SystemClock.elapsedRealtime() < retryAfterMillis) return status
+        return AudioAvailability.READY
+    }
+
+    override fun play(stillEligible: () -> Boolean): Boolean {
+        val audio = manager ?: return false
+        val samples = pool ?: return false
+        if (availability() != AudioAvailability.READY || !stillEligible()) return false
+        val granted = try {
+            audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (!granted) {
+            temporarilyBlocked(AudioAvailability.FOCUS_DENIED)
+            return false
+        }
+        focusHeld = true
+        if (!stillEligible() || !canPlayByPolicy()) {
+            stop()
+            return false
+        }
+        stream = try {
+            samples.play(sound, 1f, 1f, 1, 0, 1f)
+        } catch (_: RuntimeException) {
+            0
+        }
+        if (stream == 0) {
+            stop()
+            temporarilyBlocked(AudioAvailability.PLAYBACK_ERROR)
+            return false
+        }
+        handler.postDelayed(finishPlayback, durationMillis + 100)
+        return true
+    }
+
+    private fun canPlayByPolicy(): Boolean = try {
+        manager != null && manager.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+            manager.getStreamVolume(AudioManager.STREAM_MUSIC) > 0 &&
+            !manager.isStreamMute(AudioManager.STREAM_MUSIC) &&
+            notification?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+    } catch (_: RuntimeException) {
+        false
+    }
+
+    private fun initialize(result: Int) {
+        val tts = engine ?: return
+        if (closed || status != AudioAvailability.INITIALIZING) return
+        if (result != TextToSpeech.SUCCESS) return makeUnavailable()
+        try {
+            val voice = tts.voices?.filter {
+                it.locale.language == Locale.ENGLISH.language && !it.isNetworkConnectionRequired &&
+                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features
+            }?.maxByOrNull { it.quality }
+            if (voice == null || tts.setVoice(voice) != TextToSpeech.SUCCESS) return makeUnavailable()
+            val clip = File.createTempFile("bend-advisory-", ".wav", app.cacheDir)
+            file = clip
+            val listener = object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String) = Unit
+                override fun onDone(utteranceId: String) { handler.post { loadClip(clip) } }
+                @Deprecated("Required by UtteranceProgressListener")
+                override fun onError(utteranceId: String) { handler.post { makeUnavailable() } }
+            }
+            if (tts.setOnUtteranceProgressListener(listener) != TextToSpeech.SUCCESS ||
+                tts.synthesizeToFile(SENTENCE, Bundle(), clip, "offline-bend") != TextToSpeech.SUCCESS
+            ) makeUnavailable()
+        } catch (_: RuntimeException) {
+            makeUnavailable()
+        } catch (_: IOException) {
+            makeUnavailable()
+        }
+    }
+
+    private fun loadClip(clip: File) {
+        if (closed || status != AudioAvailability.INITIALIZING) return
+        try {
+            val metadata = MediaMetadataRetriever()
+            try {
+                metadata.setDataSource(clip.absolutePath)
+                durationMillis = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            } finally {
+                metadata.release()
+            }
+            if (durationMillis !in 1..8_000 || clip.length() !in 1..1_000_000) return makeUnavailable()
+            val samples = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attributes).build()
+            pool = samples
+            samples.setOnLoadCompleteListener { _, sample, result ->
+                handler.post {
+                    if (!closed && status == AudioAvailability.INITIALIZING) {
+                        if (result == 0 && sample == sound) {
+                            handler.removeCallbacks(initTimeout)
+                            releaseSynthesis()
+                            status = AudioAvailability.READY
+                        } else makeUnavailable()
+                    }
+                }
+            }
+            sound = samples.load(clip.absolutePath, 1)
+            if (sound == 0) makeUnavailable()
+        } catch (_: RuntimeException) {
+            makeUnavailable()
+        } catch (_: IOException) {
+            makeUnavailable()
+        }
+    }
+
+    private fun temporarilyBlocked(reason: AudioAvailability) {
+        status = reason
+        retryAfterMillis = SystemClock.elapsedRealtime() + 1_000
+    }
+
+    private fun makeUnavailable() {
+        if (closed) return
+        handler.removeCallbacks(initTimeout)
+        stop()
+        releaseSynthesis()
+        pool?.release()
+        pool = null
+        status = AudioAvailability.UNAVAILABLE
+    }
+
+    private fun releaseSynthesis() {
+        engine?.shutdown()
+        engine = null
+        file?.delete()
+        file = null
+    }
+
+    override fun stop() {
+        handler.removeCallbacks(finishPlayback)
+        if (stream != 0) pool?.stop(stream)
+        stream = 0
+        if (focusHeld) manager?.abandonAudioFocusRequest(focus)
+        focusHeld = false
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        handler.removeCallbacks(initTimeout)
+        stop()
+        releaseSynthesis()
+        pool?.release()
+        pool = null
+    }
+
+    private companion object {
+        const val SENTENCE = "Blind turn ahead. Slow down and proceed cautiously."
+    }
+}

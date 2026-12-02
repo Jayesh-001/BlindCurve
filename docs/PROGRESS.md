@@ -1,6 +1,6 @@
 # Progress
 
-Updated 2026-12-02. Phase 2B passed the post-correction build, lint, unit tests and essential physical-device GPS check. Phase 2C is implemented and its standalone verification passed. Gradle and OnePlus trip acceptance remain open.
+Updated 2026-12-02. Phase 2C passed operator build and device verification. The operator approved Phase 2D.
 
 | Item | Status |
 | --- | --- |
@@ -28,4 +28,5 @@ Updated 2026-12-02. Phase 2B passed the post-correction build, lint, unit tests 
 | Phase 2C implementation | Explicit start/end, a location foreground service with an ongoing notification, process-local session state and shared acquisition with diagnostics. Home shows elapsed time, estimated distance, speed, GPS quality and freshness. Invalidation requires a fresh fix after provider loss, and process death has no restore path. Google Maps remains postponed. |
 | Phase 2C focused review | Independent lifecycle, privacy and safety review covered failed promotion, callback cleanup and ownership, GPS recovery, and notification denial. The fixes add a visible-start path with immediate promotion, process-wide diagnostics handoff, cleanup acknowledgement and failure reporting, and recovery that requires a new fix. |
 | Phase 2C verification | AAPT2 linked resources and manifest. All Android Kotlin production and test sources compiled separately against cached dependencies, and standalone JUnit passed 25 tests, including the existing 15. The Gradle wrapper hit an inaccessible cache lock and a writable-cache retry could not connect to the daemon. ADB could not create its interrupt socketpair. The Phase 2C Gradle build, lint and targeted phone checks remain pending. |
-| Next boundary | Phase 2D requires explicit approval. Full Phase 2 manual regression remains scheduled after Phase 2D. |
+| Phase 2C operator closure | Full Gradle debug APK build, unit-test task and lint passed. The operator installed and launched the app on OnePlus CPH2767, Android 16, and confirmed trip start/end, the elapsed-time and estimated-distance summary and targeted foreground-service checks. A stationary trip showed 2 min 54 s and 0.00 km. |
+| Next boundary | Phase 2D authorized. Full Phase 2 manual regression follows Phase 2D. |

@@ -85,7 +85,13 @@ internal class TripSession(
         }
     }
 
-    suspend fun track(id: String, access: LocationAccess, tracker: LocationTracker) = coroutineScope {
+    suspend fun track(
+        id: String,
+        access: LocationAccess,
+        tracker: LocationTracker,
+        intervalMillis: Long = config.intervalMillis,
+        onWarningFix: (LocationFix?) -> Unit = {},
+    ) = coroutineScope {
         val current = state.value
         val start = current.startedAtNanos
         if (current.id != id || !current.tracking || start == null) return@coroutineScope
@@ -99,7 +105,7 @@ internal class TripSession(
             }
         }
         try {
-            tracker.observations(access, config.intervalMillis)
+            tracker.observations(access, intervalMillis)
                 .takeWhile { observation ->
                     val session = state.value
                     if (session.id != id || !session.tracking) return@takeWhile false
@@ -109,7 +115,9 @@ internal class TripSession(
                     }
                     val now = nowNanos()
                     assessment.ingest(observation, now)
-                    publish(id, assessment.snapshot(now), distance, now)
+                    val gps = assessment.snapshot(now)
+                    publish(id, gps, distance, now)
+                    onWarningFix(gps.fix.takeIf { gps.status == GpsStatus.AVAILABLE })
                     true
                 }.collect {}
         } finally {
