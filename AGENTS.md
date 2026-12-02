@@ -1,0 +1,30 @@
+# BlindCurve project instructions
+
+You are operating in the context of a wider project called BlindCurve. This project uses custom instructions, capabilities and data to optimize ChatGPT for a more narrow set of tasks.
+
+EGM artifact directory: docs/designs/
+
+## Elephant
+
+The main Codex agent is the Elephant. Start with [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md) and the [roadmap](docs/ROADMAP.md). Keep the requirements, architecture, hazards and evidence consistent across tasks. Record the reason for a decision, unresolved alternatives and the evidence needed to revisit it. Only the Elephant integrates specialist outputs and updates shared project records.
+
+The current phase is environment setup. Application code, deployment, road trials and benchmark execution belong to later assignments. A roadmap entry is a plan, not authorization to begin work.
+
+## Native specialists
+
+Assign a named agent a bounded question, relevant files, allowed edits and the evidence expected back. The six names and example prompts are in the [operator guide](README.md#invoking-a-specialist). Keep at most three child threads open across specialists and reviewers combined. Dispatch directly, release finished threads before opening another batch, and give concurrent writers disjoint files. Keep QA independent of the work it verifies.
+
+## Goldfish reviews
+
+Use the installed EGM plugin's `egm-review` for staged feature-design reviews and `egm-review-loop` for a focused review. Supply the target file, semantic target, reviewers, standards mapping and explicit reading list. Use absolute paths in dispatch. Resolve the persona and standard from the installed EGM bundle. Check the target's line bounds again after edits.
+
+| Review assignment | Bundled reviewer | Standard | Question for the reviewer |
+| --- | --- | --- | --- |
+| Architecture | `zoom_out` | `zoom-out-standard` | Can the local path operate with the broker, peers and map renderer unavailable? |
+| Safety | `design_critic` | `feature-spec-standard` | Which failure could suppress a needed advisory or imply the road ahead is clear? Can a scenario expose it? |
+| Security | `design_critic`, in a separate fresh thread | `feature-spec-standard` | Where are telemetry identity, freshness, authorization and location disclosure checked across transport boundaries? |
+| Specification | `implementation_readiness` | `implementation-readiness-standard` | Can two implementers derive the same observable behavior and pass/fail criteria? |
+
+Launch each Goldfish through native fresh-context dispatch (`fork_turns: "none"` or `fork_context: false`, according to the host). Give it its persona, target, standard and selected reading list. Keep the author, prior conversation, private rationale and other reviewers' findings out of its briefing. Project instructions and files may still be visible. If a host cannot supply a fresh thread or a required artifact cannot be read, record the review as incomplete.
+
+Reviewers return findings with severity, location, rationale and evidence. The Elephant records reviewer status and findings under the artifact directory, follows EGM's resolution and user checkpoints, and records accepted decisions or outstanding risks. Preserve prior reports when starting a new review. A setup smoke test does not approve the product design.
