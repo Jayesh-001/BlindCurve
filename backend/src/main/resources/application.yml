@@ -1,0 +1,63 @@
+spring:
+  application:
+    name: blindcurve-backend
+  profiles:
+    default: local
+  datasource:
+    url: ${BC_DB_URL}
+    username: blindcurve_app
+    password: ${BC_DB_APP_PASSWORD:}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 0
+      connection-timeout: 3000
+      validation-timeout: 1000
+      data-source-properties:
+        "[connectTimeout]": "3"
+        "[socketTimeout]": "5"
+  flyway:
+    enabled: false
+    default-schema: blindcurve
+    create-schemas: false
+    clean-disabled: true
+    validate-on-migrate: true
+    validate-migration-naming: true
+  sql:
+    init:
+      mode: never
+server:
+  address: 127.0.0.1
+  port: ${BC_HTTP_PORT:8080}
+  shutdown: graceful
+  servlet:
+    encoding:
+      charset: UTF-8
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+management:
+  health:
+    db:
+      enabled: false
+  endpoints:
+    access:
+      default: none
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      access: read-only
+      show-details: never
+      show-components: never
+      probes:
+        enabled: false
+logging:
+  level:
+    root: INFO
+    org.springframework.jdbc.core: INFO
+    com.zaxxer.hikari: INFO

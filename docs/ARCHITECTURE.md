@@ -36,7 +36,9 @@ Report interaction is enabled only for a safely parked user or by explicit passe
 
 ## Backend and engineering tools
 
-Use a Java/Spring Boot modular monolith with Maven, YAML, Spring Web, Spring Data, PostgreSQL/PostGIS and Flyway. Package user/session management, hazard reporting, hazard verification, hazard retrieval, geospatial queries, telemetry routing, Spring Integration MQTT and administration separately. Start with Mosquitto as the scoped MQTT 5.0/TLS broker and keep provisioning/session authority off the warning path. Phase 0 telemetry lifetime and least-privilege rules still apply. Microservices, Kafka and Kubernetes are outside scope.
+Phase 3A adds a Java 21/Spring Boot modular monolith with Maven, YAML, Spring MVC, Spring JDBC, PostgreSQL/PostGIS and Flyway. Bootstrap, migration and runtime use distinct database roles. The runtime serves status-only health endpoints and performs internal spatial candidate queries. The [backend guide](../backend/README.md) describes the schema, role grants and local setup.
+
+Package future user/session management, hazard reporting, hazard verification, hazard retrieval, telemetry routing, Spring Integration MQTT and administration by feature. Use Mosquitto at the connected transport milestone as the scoped MQTT 5.0/TLS broker and keep provisioning/session authority off the warning path. Phase 0 telemetry lifetime and least-privilege rules still apply. Microservices, Kafka and Kubernetes are outside scope.
 
 Deduplication uses spatial candidates plus independent road-segment and approach evidence. Keep adjacent or ambiguous branches distinct for review. Moderators review corroboration, geometry, approaches, provenance and regulatory/licensing constraints before verification. Store pending, verified and rejected report states and an auditable history. The downloadable hazard feed contains verified, eligible records and withdrawals.
 

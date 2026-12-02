@@ -1,0 +1,8 @@
+spring:
+  datasource:
+    url: ${BC_DB_URL:jdbc:postgresql://127.0.0.1:${BC_DB_PORT:5432}/blindcurve}
+  flyway:
+    enabled: true
+    url: ${spring.datasource.url}
+    user: blindcurve_migrator
+    password: ${BC_DB_MIGRATION_PASSWORD:}

@@ -1,0 +1,30 @@
+name: blindcurve-backend
+services:
+  db:
+    image: postgis/postgis:17-3.7@sha256:ddf0b93cca990ee0ed3e600fb1cd96855871455676ab7eebbc902352e31e4a8d
+    environment:
+      POSTGRES_DB: blindcurve
+      POSTGRES_USER: blindcurve_bootstrap
+      POSTGRES_PASSWORD: ${BC_DB_ADMIN_PASSWORD:?Set BC_DB_ADMIN_PASSWORD in .env}
+      BC_DB_MIGRATION_PASSWORD: ${BC_DB_MIGRATION_PASSWORD:?Set BC_DB_MIGRATION_PASSWORD in .env}
+      BC_DB_APP_PASSWORD: ${BC_DB_APP_PASSWORD:?Set BC_DB_APP_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${BC_DB_PORT:-5432}:5432"
+    volumes:
+      - postgis-data:/var/lib/postgresql/data
+      - ./docker/db/20-blindcurve-roles.sh:/docker-entrypoint-initdb.d/20-blindcurve-roles.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$BC_DB_APP_PASSWORD" psql -X -w -h 127.0.0.1
+          -U blindcurve_app -d blindcurve -v ON_ERROR_STOP=1 -Atc
+          'SELECT public.postgis_lib_version()' >/dev/null
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 15s
+    restart: "no"
+    stop_grace_period: 30s
+volumes:
+  postgis-data:

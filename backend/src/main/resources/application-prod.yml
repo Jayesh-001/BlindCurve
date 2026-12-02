@@ -1,0 +1,4 @@
+# Phase 3A placeholder. Provision roles and run Flyway outside the HTTP process.
+spring:
+  flyway:
+    enabled: false

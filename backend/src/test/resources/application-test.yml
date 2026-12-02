@@ -1,0 +1,8 @@
+spring:
+  flyway:
+    enabled: true
+    url: ${spring.datasource.url}
+    user: blindcurve_migrator
+    password: ${BC_DB_MIGRATION_PASSWORD:}
+server:
+  port: 0
