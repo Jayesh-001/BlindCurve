@@ -17,16 +17,6 @@ interface MapService {
     suspend fun previewRoutes(origin: GeoPoint, destination: Destination): List<RoutePreview>
 }
 
-data class LocationFix(
-    val position: GeoPoint,
-    val horizontalAccuracyMeters: Float,
-    val acquiredElapsedRealtimeNanos: Long,
-)
-
-interface LocationTracker {
-    fun fixes(): Flow<LocationFix>
-}
-
 enum class ReportStatus { PENDING, VERIFIED, REJECTED }
 
 data class HazardReport(

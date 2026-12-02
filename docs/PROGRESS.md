@@ -1,6 +1,6 @@
 # Progress
 
-Updated 2026-12-02. Phase 1B is complete at `e723b8e`. Phase 2A's build and physical-device smoke check passed as reported by the operator. Phase 2B is ready for approval with a revised GPS-only scope. Google Maps integration is postponed.
+Updated 2026-12-02. Phase 1B is complete at `e723b8e`. Phase 2B foreground GPS diagnostics are implemented. The operator verified the debug build, tests and OnePlus UI before the Fragment correction. Post-correction build and lint and live GPS acquisition on the device remain open. Phase 2C requires separate approval.
 
 | Item | Status |
 | --- | --- |
@@ -20,4 +20,10 @@ Updated 2026-12-02. Phase 1B is complete at `e723b8e`. Phase 2A's build and phys
 | Phase 2A operator-verified device smoke check | APK installed and launched on a physical OnePlus CPH2767 running Android 16. The operator checked Home, Settings and precise location permission, saw the internet connectivity indicator, and confirmed live vehicle detection displayed as unavailable. |
 | Remaining manual checks | Destination Search, Report a Hazard, approximate and denied permission, trip-preview start/end and internet indicator transitions were not reported as tested. |
 | Git exclusions | The agent verified ignore rules for Android `local.properties`, `.gradle/`, build directories, APK/AAB files, credential properties and signing keystores. No matching paths were tracked or visible as unignored files. |
-| Next milestone | Phase 2B is real GPS integration without Google Maps, superseding the original Phase 2B roadmap scope. Backup and data extraction configuration, a launcher icon and status-bar contrast are minor follow-ups. Encounter validation and benchmarks remain pending. |
+| Phase 2B implementation | Fused location with Android provider fallback, foreground-only GPS diagnostics, monotonic freshness checks, permission and availability states, and measured received cadence. The diagnostics session remains separate from trip preview. Added an adaptive icon, light/dark theme status-bar contrast and explicit backup/transfer exclusions. |
+| Phase 2B agent verification | 15 JVM tests passed via standalone Kotlin/JUnit, including the four existing tests. The Compose UI and ViewModel compiled separately against cached AndroidX libraries. AAPT2 compiled and linked the resources using a temporary manifest with the application package supplied. |
+| Phase 2B operator verification | The pre-correction debug APK built and installed successfully on the OnePlus CPH2767. Home, Settings, dark theme and status-bar contrast passed. The operator confirmed the apparent duplication came from a scrolling screenshot. Gradle test reports corroborate 15 tests with 0 failures, 0 errors and 0 skipped. |
+| Phase 2B lint correction | The pre-correction lint report contains one fatal finding, `InvalidFragmentVersionForActivityResult`, and 13 warnings. A Gradle constraint sets the AndroidX Fragment floor to 1.3.0, the lint rule's stated minimum for Activity Result compatibility. Post-correction dependency resolution, build and lint are pending. |
+| Phase 2B stabilization verification blocker | The agent's wrapper attempt hit an access-denied cache lock. With a writable cache, the installed Gradle 9.4.1 launcher could not connect to its daemon. The agent environment also could not resolve Google Maven. The available test and lint reports predate the correction. |
+| Phase 2B device acceptance | Live GPS acquisition remains unverified. Use the targeted physical-device checklist for location and permission behavior. Full Phase 2 manual regression is scheduled after Phase 2D. |
+| Next milestone | Phase 2C is active trip tracking and a foreground location service. Google Maps is postponed to Phase 5A unless separately approved earlier. |

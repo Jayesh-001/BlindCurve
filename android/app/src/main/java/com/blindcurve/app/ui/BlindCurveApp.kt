@@ -3,16 +3,17 @@ package com.blindcurve.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -26,10 +27,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.blindcurve.app.domain.GpsDiagnostics
 import com.blindcurve.app.domain.InternetStatus
 import com.blindcurve.app.domain.LocationAccess
 import com.blindcurve.app.domain.TripPreview
-import kotlinx.coroutines.launch
 
 private enum class Screen(val title: String) {
     HOME("BlindCurve"),
@@ -50,25 +51,41 @@ private val blindCurveColors = lightColorScheme(
     outline = Color(0xFF64756A),
 )
 
+private val blindCurveDarkColors = darkColorScheme(
+    primary = Color(0xFF9ED5BE),
+    onPrimary = Color(0xFF10382C),
+    surface = Color(0xFF14211C),
+    onSurface = Color(0xFFE1ECE4),
+    background = Color(0xFF14211C),
+    onBackground = Color(0xFFE1ECE4),
+    surfaceVariant = Color(0xFF293D33),
+    onSurfaceVariant = Color(0xFFC2D3C7),
+    outline = Color(0xFF869B8E),
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlindCurveApp(
     internet: InternetStatus,
     locationAccess: LocationAccess,
+    gps: GpsDiagnostics,
+    startDiagnostics: () -> Unit,
+    stopDiagnostics: () -> Unit,
     requestLocation: () -> Unit,
     openPermissionSettings: () -> Unit,
+    openDeviceLocationSettings: () -> Unit,
 ) {
-    MaterialTheme(colorScheme = blindCurveColors) {
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) blindCurveDarkColors else blindCurveColors) {
         val navigation = rememberNavController()
         val entry by navigation.currentBackStackEntryAsState()
         val route = entry?.destination?.route
         val screen = Screen.entries.firstOrNull { it.name == route } ?: Screen.HOME
         var trip by rememberSaveable { mutableStateOf(TripPreview.IDLE) }
-        val messages = remember { SnackbarHostState() }
-        val scope = rememberCoroutineScope()
+        LaunchedEffect(screen) {
+            if (screen != Screen.HOME) stopDiagnostics()
+        }
 
         Scaffold(
-            snackbarHost = { SnackbarHost(messages) },
             topBar = {
                 TopAppBar(
                     title = { Text(screen.title, fontWeight = FontWeight.SemiBold) },
@@ -97,16 +114,13 @@ fun BlindCurveApp(
                         internet = internet,
                         locationAccess = locationAccess,
                         trip = trip,
+                        gps = gps,
                         openSearch = { navigation.navigate(Screen.SEARCH.name) },
                         openReport = { navigation.navigate(Screen.REPORT.name) },
-                        showCurrentLocation = {
-                            if (locationAccess == LocationAccess.PRECISE) {
-                                scope.launch { messages.showSnackbar("Live position is unavailable in this build.") }
-                            } else {
-                                requestLocation()
-                            }
-                        },
+                        startDiagnostics = startDiagnostics,
+                        stopDiagnostics = stopDiagnostics,
                         openPermissionSettings = openPermissionSettings,
+                        openDeviceLocationSettings = openDeviceLocationSettings,
                         startTrip = { trip = trip.start() },
                         endTrip = { trip = trip.end() },
                     )
@@ -126,13 +140,33 @@ private fun HomeScreen(
     internet: InternetStatus,
     locationAccess: LocationAccess,
     trip: TripPreview,
+    gps: GpsDiagnostics,
     openSearch: () -> Unit,
     openReport: () -> Unit,
-    showCurrentLocation: () -> Unit,
+    startDiagnostics: () -> Unit,
+    stopDiagnostics: () -> Unit,
     openPermissionSettings: () -> Unit,
+    openDeviceLocationSettings: () -> Unit,
     startTrip: () -> Unit,
     endTrip: () -> Unit,
 ) {
+    var confirmStationary by remember { mutableStateOf(false) }
+    if (confirmStationary) {
+        AlertDialog(
+            onDismissRequest = { confirmStationary = false },
+            title = { Text("Start GPS diagnostics?") },
+            text = { Text("Use GPS diagnostics only while safely stationary.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStationary = false
+                    startDiagnostics()
+                }) { Text("I’m safely stationary") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStationary = false }) { Text("Cancel") }
+            },
+        )
+    }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -147,13 +181,24 @@ private fun HomeScreen(
 
         MapPlaceholder()
 
-        FilledTonalButton(onClick = showCurrentLocation, modifier = Modifier.fillMaxWidth()) {
-            Text("Current location")
+        if (gps.active) {
+            FilledTonalButton(onClick = stopDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                Text("Stop GPS diagnostics")
+            }
+        } else {
+            FilledTonalButton(
+                onClick = {
+                    if (locationAccess == LocationAccess.BLOCKED) openPermissionSettings()
+                    else confirmStationary = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Current location") }
         }
         LocationStatus(locationAccess, openPermissionSettings)
+        GpsDiagnosticsCard(gps, openDeviceLocationSettings)
 
         if (trip == TripPreview.ACTIVE) {
-            Text("Trip preview active. Location tracking and warnings are unavailable.")
+            Text("Trip preview active. Trip tracking and warnings are unavailable.")
             Button(onClick = endTrip, modifier = Modifier.fillMaxWidth()) { Text("End trip") }
         } else {
             Button(onClick = startTrip, modifier = Modifier.fillMaxWidth()) { Text("Start trip") }
@@ -245,7 +290,7 @@ private fun SettingsScreen(
     ) {
         Text("Location", style = MaterialTheme.typography.titleMedium)
         LocationStatus(locationAccess, openPermissionSettings)
-        if (locationAccess != LocationAccess.PRECISE) {
+        if (locationAccess == LocationAccess.NONE || locationAccess == LocationAccess.APPROXIMATE) {
             Button(onClick = requestLocation) { Text("Request location access") }
         }
         HorizontalDivider()
@@ -257,9 +302,10 @@ private fun SettingsScreen(
 @Composable
 private fun LocationStatus(access: LocationAccess, openPermissionSettings: () -> Unit) {
     Text(when (access) {
-        LocationAccess.NONE -> "Location access is off."
-        LocationAccess.APPROXIMATE -> "Approximate access only. Live position is unavailable in this build."
-        LocationAccess.PRECISE -> "Precise access granted. Live position is unavailable in this build."
+        LocationAccess.NONE -> "Location permission: not granted"
+        LocationAccess.BLOCKED -> "Location permission: enable it in app settings"
+        LocationAccess.APPROXIMATE -> "Location permission: approximate"
+        LocationAccess.PRECISE -> "Location permission: precise"
     })
     if (access != LocationAccess.PRECISE) {
         TextButton(onClick = openPermissionSettings) { Text("Location settings") }

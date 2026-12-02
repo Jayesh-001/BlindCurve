@@ -35,5 +35,13 @@ Reviewers return findings with severity, location, rationale and evidence. The E
 - Reserve independent Goldfish reviews for significant changes to mathematics, architecture, networking, security or safety. Never skip a critical safety check to reduce usage. Keep the existing fresh-context and independent QA requirements.
 - Read only project documents relevant to the task. Do not repeat completed research. Reuse existing findings and reviews. Keep agent responses concise.
 - Checkpoint completed work after each substantial task. Maintain `docs/PROGRESS.md` and `docs/HANDOFF.md` with the outcome, evidence, unresolved issues and next authorized boundary.
-- During an approved implementation milestone, prefer working, tested code over excessive documentation. Record the tests actually run and their results. Never fabricate test results or benchmarks.
+- During an approved implementation milestone, prefer working, tested code over excessive documentation.
 - Stop after each approved milestone. Starting the next milestone requires its own authorization.
+
+## Testing workflow
+
+- Run relevant automated tests after functional implementation milestones, compilation checks after source-code changes, and lint after significant Android changes.
+- Require targeted physical-device smoke tests for new hardware-dependent functionality.
+- Perform comprehensive manual regression testing at the end of each major phase. Run the full Phase 2 regression after Phase 2D.
+- Defer cosmetic and noncritical improvements when appropriate. Never defer known critical correctness, security, privacy or safety failures.
+- Record only tests actually run and their results. Do not fabricate successful tests or benchmarks, or repeat completed verification unnecessarily.

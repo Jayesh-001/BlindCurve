@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.BlindCurve" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#FAFAF3</item>
+    </style>
+</resources>

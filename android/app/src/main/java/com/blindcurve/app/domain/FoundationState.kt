@@ -1,12 +1,20 @@
 package com.blindcurve.app.domain
 
 enum class LocationAccess {
-    NONE, APPROXIMATE, PRECISE;
+    NONE, BLOCKED, APPROXIMATE, PRECISE;
+
+    val canTrack: Boolean get() = this == PRECISE || this == APPROXIMATE
 
     companion object {
-        fun fromGrants(fine: Boolean, coarse: Boolean): LocationAccess = when {
+        fun fromGrants(
+            fine: Boolean,
+            coarse: Boolean,
+            previouslyDenied: Boolean = false,
+            canShowRationale: Boolean = false,
+        ): LocationAccess = when {
             fine -> PRECISE
             coarse -> APPROXIMATE
+            previouslyDenied && !canShowRationale -> BLOCKED
             else -> NONE
         }
     }

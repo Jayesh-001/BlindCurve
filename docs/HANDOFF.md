@@ -1,6 +1,6 @@
 # BlindCurve operator handoff
 
-**2 December 2026. Phase 2A verification checkpoint.** The operator verified the build and physical-device launch. Phase 2B is ready for separate approval with real GPS integration as its scope. Google Maps integration is postponed.
+**2 December 2026. Phase 2B stabilization checkpoint.** The operator verified the debug APK, tests and OnePlus UI before the Fragment correction. Post-correction checks and live GPS acquisition on the device remain open. Phase 2C requires separate approval.
 
 Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [Android setup guide](../android/README.md). The historical [Phase 0 specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md), [original review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available. Reuse them when relevant.
 
@@ -11,7 +11,23 @@ Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [And
 - **Agent verification.** Four foundation JUnit tests passed outside Gradle. The domain and connectivity adapter compiled, and standalone AAPT2 resource checks passed. The earlier agent Gradle and ADB attempts encountered DNS and socket errors. The agent independently verified the Android Git exclusions.
 - **Open manual checks.** Destination Search, Report a Hazard, approximate and denied permission, trip-preview start/end and internet indicator transitions remain unverified on device.
 - **Remaining lint warnings.** `OldTargetApi`, `AndroidGradlePluginVersion`, four `GradleDependency` warnings, `NewerVersionAvailable` for Kotlin Coroutines, `DataExtractionRules` and `MissingApplicationIcon`. No upgrade is required for this checkpoint.
-- **Phase 2B boundary.** On approval, integrate real GPS without Google Maps. This supersedes the original Phase 2B scope in the roadmap. Track backup and data extraction configuration, a launcher icon and status-bar contrast as minor improvements. Carry forward the open manual checks.
+
+## Phase 2B checkpoint
+
+- From Home, **Current location** opens stationary-use confirmation and starts an in-memory foreground diagnostic session. Stop, leaving Home, or activity pause clears the observations. Trip Preview still has its own controls. Live vehicle detection remains unavailable.
+- The default request interval is 1 second. Configurable diagnostic thresholds are 5 seconds for stale fixes, 10 seconds for missing observations and 50 m for poor horizontal accuracy. The cadence display uses recent delivered, distinct, accepted observations. Fused fixes can include sources other than GNSS, and approximate or offline delivery may be slower or unavailable.
+- The operator built the debug APK and installed it on the OnePlus CPH2767 before the dependency correction. Home, Settings, dark theme and status-bar contrast passed. The apparent duplication was a scrolling screenshot artifact. The Gradle XML reports corroborate 15 passed, 0 failed and 0 skipped. Earlier agent checks also passed for standalone Kotlin/JUnit, Compose UI and ViewModel compilation, and AAPT2 resource linking.
+- The pre-correction lint report contains one fatal finding and 13 warnings. The fatal finding, `InvalidFragmentVersionForActivityResult`, identified transitive Fragment 1.1.0. The app now constrains Fragment to at least 1.3.0 without changing the permission or GPS code. Run the commands below to confirm the resolved dependency and check build and lint.
+- The agent's verification attempts stopped at a Gradle cache lock and then a daemon connection failure with a writable cache. Google Maven DNS was also unavailable in the agent environment.
+- Live GPS acquisition remains unverified. Check that a fresh fix arrives and that coordinates clear on pause, disabled location services and permission changes. Carry forward the remaining [Android device checks](../android/README.md) and run the full Phase 2 manual regression after Phase 2D. Keep test notes free of precise coordinates.
+- Phase 2C covers active trip tracking and a foreground location service. Google Maps remains scheduled for Phase 5A with a separate approval path if brought forward.
+
+From `D:\BlindCurve\android`, use the configured Android Studio JDK and run:
+
+```powershell
+.\gradlew.bat :app:dependencyInsight --dependency androidx.fragment:fragment --configuration debugRuntimeClasspath
+.\gradlew.bat :app:assembleDebug :app:lintDebug
+```
 
 ## Phase 0 acceptance
 

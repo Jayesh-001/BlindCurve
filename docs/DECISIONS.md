@@ -11,6 +11,7 @@
 | D07 | Separate submitted reports from published, verified hazard geometry. | A single report or pin cannot justify encounter predictions. Document independent evidence, review and offline validity before enabling warning use. |
 | D08 | Use a Kotlin/Compose application and a Spring Boot modular monolith with PostgreSQL/PostGIS. | Establish Android behavior first and add backend features in Phase 3. Revisit component separation only as measured operational requirements warrant it. |
 | D09 | Phase 2A uses a single app module and map, location, hazard and warning interfaces. | Keep the initial project credential-free and defer production adapters to their milestones. Target API 36 and set the device floor to API 26. Revisit the device floor with handset evidence. |
+| D10 | Use Phase 2B for stationary foreground GPS diagnostics and Phase 2C for active trip tracking. Schedule Google Maps for Phase 5A unless separately approved earlier. | Verify handset location quality and lifecycle independently of mapping. Use fused location where Play services is available and platform providers otherwise. Revisit the experimental cadence, age and accuracy settings after device evidence. |
 
 ## Open decisions
 
