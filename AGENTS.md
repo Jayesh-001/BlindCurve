@@ -8,7 +8,7 @@ EGM artifact directory: docs/designs/
 
 The main Codex agent is the Elephant. Start with [progress](docs/PROGRESS.md), [decisions](docs/DECISIONS.md) and the [roadmap](docs/ROADMAP.md). Keep the requirements, architecture, hazards and evidence consistent across tasks. Record the reason for a decision, unresolved alternatives and the evidence needed to revisit it. Only the Elephant integrates specialist outputs and updates shared project records.
 
-The current phase is environment setup. Application code, deployment, road trials and benchmark execution belong to later assignments. A roadmap entry is a plan, not authorization to begin work.
+The [progress record](docs/PROGRESS.md) identifies the latest authorized phase and its verification status. A roadmap entry is a plan, not authorization to begin work. Deployment, road trials and benchmark execution require their own authorization.
 
 ## Native specialists
 

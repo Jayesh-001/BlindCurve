@@ -1,8 +1,17 @@
 # BlindCurve operator handoff
 
-**2 December 2026. Phase 1B complete.** Two vehicles now move independently on the Phase 1A hairpin. Phase 1C awaits approval.
+**2 December 2026. Phase 2A verification checkpoint.** The operator verified the build and physical-device launch. Phase 2B is ready for separate approval with real GPS integration as its scope. Google Maps integration is postponed.
 
-Read the [final specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md) and [Phase 1 milestone table](ROADMAP.md). The original [review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available at checkpoint `b2e52ef`. Reuse them when relevant.
+Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [Android setup guide](../android/README.md). The historical [Phase 0 specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md), [original review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available. Reuse them when relevant.
+
+## Phase 2A checkpoint
+
+- **Operator verification.** Gradle 9.4.1, the Android SDK and bundled JDK 25.0.3 were configured. Debug APK build, Gradle unit tests and lint passed. Lint reported 0 errors and 9 warnings. The operator resolved `PropertyEscape` by correctly escaping the Windows SDK path in `local.properties`.
+- **Physical-device check.** Installed and launched on a OnePlus CPH2767 running Android 16. The operator checked Home, Settings, precise location permission and display of the internet connectivity indicator. Live vehicle detection displayed as unavailable.
+- **Agent verification.** Four foundation JUnit tests passed outside Gradle. The domain and connectivity adapter compiled, and standalone AAPT2 resource checks passed. The earlier agent Gradle and ADB attempts encountered DNS and socket errors. The agent independently verified the Android Git exclusions.
+- **Open manual checks.** Destination Search, Report a Hazard, approximate and denied permission, trip-preview start/end and internet indicator transitions remain unverified on device.
+- **Remaining lint warnings.** `OldTargetApi`, `AndroidGradlePluginVersion`, four `GradleDependency` warnings, `NewerVersionAvailable` for Kotlin Coroutines, `DataExtractionRules` and `MissingApplicationIcon`. No upgrade is required for this checkpoint.
+- **Phase 2B boundary.** On approval, integrate real GPS without Google Maps. This supersedes the original Phase 2B scope in the roadmap. Track backup and data extraction configuration, a launcher icon and status-bar contrast as minor improvements. Carry forward the open manual checks.
 
 ## Phase 0 acceptance
 
@@ -22,7 +31,7 @@ Read the [final specification](designs/phase-0/SPEC.md), [review dispositions](d
 - Load the [sample scenario](../simulation/scenarios/two_vehicles.json) with `load_scenario`. Construct `MotionSimulation` with the road and the loaded scenario. Query `truth_at(t)` for continuous reference states and use `observations()` for sampled states with east/north coordinates.
 - Pytest passed 23 cases. The animation command in the [simulation guide](../simulation/README.md) generated an 81-frame demo. The Python environment is unchanged from Phase 1A.
 - Motion follows each vehicle's fixed direction and piecewise constant acceleration. Braking stops at zero. A later positive acceleration can restart travel in the same direction. A route endpoint is absorbing. Observations are exact samples of the synthetic truth at this milestone.
-- Once Phase 1C is approved, use the continuous trajectory as the reference for independent encounter labels. Keep truth outside predictor inputs, and use the acceptance boundary in the [roadmap](ROADMAP.md).
+- When encounter validation is authorized with its corresponding Android phase, use the continuous trajectory as the reference for independent encounter labels. Keep truth outside predictor inputs and use the current [acceptance boundary](ROADMAP.md).
 
 ## Remaining limitations and evidence gates
 

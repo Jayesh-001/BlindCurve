@@ -1,16 +1,45 @@
-# Architecture
+# BlindCurve architecture
 
-**Phase 0 design submitted under provisional operator approval.** The [technical specification](designs/phase-0/SPEC.md) defines the components, mathematics, interfaces and failure behavior. The [review record](designs/phase-0/goldfish_review_report.md) links the frozen revision to findings and required verification.
+The product is a native Kotlin and Jetpack Compose Android app for route preview, driving sessions and experimental hazard advisories. The [Phase 0 specification](designs/phase-0/SPEC.md) and its [review record](designs/phase-0/goldfish_review_report.md) remain the historical baseline for matching, encounter math and safety invariants. The [roadmap](ROADMAP.md) governs current delivery scope.
 
-| Responsibility | Owner and contract | Behavior on loss |
-| --- | --- | --- |
-| Geometry | Independent, versioned metric centerline, ordered station and restricted-sight zone. MVP uses one synthetic hairpin. | Unknown local context on missing, incompatible or ambiguous geometry. |
-| Local bend recognition | Causal on-device matcher combines own fixes and route continuity. The Kotlin client is the later device target. | Runs without broker, peer and renderer while own inputs remain usable. |
-| Encounter prediction | Compare credible signed station trajectories at a common time and station inside the zone. Evaluate fresh stopped-vehicle occupancy separately. | An unobserved road user remains unknown. |
-| Telemetry admission | Shared receiver verifies authorization, epoch, capture-time age, sequence, geometry and motion. Adapters cannot extend a sample's lifetime. | Watchdog expires evidence, queued cues and peer-specific state. |
-| Connected bench | MQTT 5 over TLS. Mosquitto forwards scoped updates between the two test clients. Spring Boot provisions and authorizes sessions outside the warning path. | Existing in-scope operation is limited by authorization expiry. Independent local prediction continues. |
-| Direct bench | Pair enrolled peers, compare Nearby Connections against broker and local controls, use BLE or Wi-Fi Direct as alternatives. | Late discovery or zero contact counts as a coverage failure. |
-| Presentation | Local state and cue controller owns priority, deduplication and validity. Google Maps is a read-only inspection surface. | Renderer failure cannot change a decision. Audio failures are measured separately. |
-| Evaluation | Standalone Python simulator isolates ground truth and scorer from the predictor's observations. | A missing or mismatched oracle invalidates a benchmark run. |
+## Android feature boundaries
 
-See the [roadmap](ROADMAP.md) for phase boundaries. No product components have been implemented or measured.
+| Package boundary | Responsibility |
+| --- | --- |
+| Map presentation | Interactive Google Maps SDK rendering, map selection gestures and presentation of permitted overlays. |
+| Destination search | Places SDK adapter returns selectable results and reports lookup failures. |
+| Route selection | Routes API returns display-only route options, distances and ETAs. Optional handoff opens Google Maps using a documented URL; another app can recalculate its route. |
+| Trip management | User-owned start/end and foreground-service lifecycle; a trip can continue locally without a route preview. |
+| Location tracking | Fused Location Provider behind an interface. Keep acquisition elapsed time, accuracy and permission state. Use a user-started location foreground service for the real trip. |
+| Hazard reporting | Report-pin and report history UI. Apply stationary or passenger interaction policy to pin, form and submit entry points. |
+| Offline hazard repository | Room stores independent verified bundles and separate report records. Sync over Retrofit or OkHttp; replace the active bundle atomically after verification. |
+| Local prediction engine | Kotlin consumes only own usable observations, independent verified geometry and optional admitted peer evidence. Runs on-device. |
+| Vehicle telemetry | Defines sender, scope, epoch, acquisition times and geometry version. Owns causal telemetry validation and authorization. |
+| Communication management | Initially replaceable MQTT 5/TLS transport behind a Kotlin interface. Expose transport state separately from eligible telemetry coverage. P2P is experimental. |
+| Warning management | Observes local and peer eligibility with Coroutines and Flow. Owns cue priority, validity, repeat control, TTS/audio and degradation states. |
+
+Phase 2A uses a single application module with Compose UI, Android platform adapters and domain interfaces. The table describes feature boundaries as implementations are added.
+
+## Local warning and map boundary
+
+Map, search, routing, broker and backend availability are outside the local bend computation path. Use own fresh location and a usable independent hazard snapshot. Route polylines, Places coordinates, map tiles and renderer state remain on the navigation side. Use permitted Maps content for display only. Hazard pins capture personally observed locations with independent evidence such as device GNSS, with provenance recorded. Tracing or exporting Google road content into the hazard store is prohibited.
+
+A verified hazard carries independent geometry provenance and license, stable route/segment identity, a geometry version and digest, a bounded zone and direction-specific approaches. A report and its verification state are separate from a published hazard and its eligibility to warn. A reviewed point with insufficient geometry can remain informational. Build sync around authenticated, versioned bundles with a usable validity horizon and tombstones for withdrawals. Reject invalid replacements, retain a prior usable snapshot until superseded or expired, and immediately invalidate withdrawn hazards and queued cues when the withdrawal is known. An offline device cannot know about revocations until it reconnects, so the Phase 3C exit requires a bounded offline validity policy.
+
+Live vehicle detection requires current authorized and credible peer evidence. Apply the Phase 0 scope, counterpart, geometry digest, sequence, original acquisition chronology, clock and earliest-deadline rules at use and cue onset. Connected transport and fresh evidence are separate states. Missing, ambiguous or expired inputs yield degraded detection and leave other traffic unknown. Generic bend warnings continue with valid local inputs; end of trip, loss of eligibility and stale evidence invalidate affected cues.
+
+Report interaction is enabled only for a safely parked user or by explicit passenger confirmation. A brief zero-speed reading cannot establish safe parking. While moving or when driver-side state is uncertain, suppress pin placement, report editing and submission unless the user has explicitly confirmed passenger use. Treat passenger confirmation as self-attestation and review its distraction risk before launch.
+
+## Backend and engineering tools
+
+Use a Java/Spring Boot modular monolith with Maven, YAML, Spring Web, Spring Data, PostgreSQL/PostGIS and Flyway. Package user/session management, hazard reporting, hazard verification, hazard retrieval, geospatial queries, telemetry routing, Spring Integration MQTT and administration separately. Start with Mosquitto as the scoped MQTT 5.0/TLS broker and keep provisioning/session authority off the warning path. Phase 0 telemetry lifetime and least-privilege rules still apply. Microservices, Kafka and Kubernetes are outside scope.
+
+Deduplication uses spatial candidates plus independent road-segment and approach evidence. Keep adjacent or ambiguous branches distinct for review. Moderators review corroboration, geometry, approaches, provenance and regulatory/licensing constraints before verification. Store pending, verified and rejected report states and an auditable history. The downloadable hazard feed contains verified, eligible records and withdrawals.
+
+Retain Python as an independent simulation, oracle and scoring tool for motion, algorithm, network and safety assumptions. It shares fixtures and expected outcome formats with Kotlin. Generate labels from independent ground truth. Python is outside the Android runtime and deployment.
+
+## Google Maps service gate
+
+Start with route preview and optional Google Maps handoff. Confirm the applicable Google account terms and product presentation before enabling Google services. Google's general Maps terms restrict high-risk use. The warning computation remains independent, and that separation does not by itself establish contractual eligibility. Before in-app navigation, confirm commercial eligibility, Cloud access, applicable terms and integration implications. The current Android Navigation SDK replaces the standalone Maps SDK within an app. Recheck both requirements and terms at Phase 5.
+
+Sources checked 2 December 2026. [Maps terms](https://cloud.google.com/maps-platform/terms) · [Routes policies](https://developers.google.com/maps/documentation/routes/policies) · [Navigation SDK policies](https://developers.google.com/maps/documentation/navigation/android-sdk/policies) · [Navigation SDK setup](https://developers.google.com/maps/documentation/navigation/android-sdk/setup-overview) · [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) · [Android location foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types).

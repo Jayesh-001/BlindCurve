@@ -10,6 +10,9 @@ BlindCurve is an experimental advisory concept. A device can observe only the in
 | H4 | Untrusted or misrouted telemetry creates a false alert or exposes a location. | Define identity, topic authorization, validation and retention per trust boundary. | Review a synthetic sender/receiver access matrix and rejected inputs. |
 | H5 | Missing geometry, service suspension or permission loss interrupts detection. | Define a degraded state and bound the lifetime of active advisories. | Simulate each loss during an active advisory. |
 | H6 | Repeated audio distracts a driver or a muted device masks an advisory. | Specify cue priority, repetition and audio-unavailable behavior. | Exercise overlapping, interrupted and muted cues in controlled evaluation. |
+| H7 | A community pin, duplicate or wrong-branch report creates a misleading warning. | Require independent geometry, approach evidence and moderated verification. Keep report records out of the predictor. | Check a lone report, adjacent switchbacks and a verified point without geometry. |
+| H8 | Pin placement or form interaction distracts a driver. | Guard all interactive report paths for safely parked or passenger use. Treat passenger confirmation as self-attested. | Check moving, uncertain and briefly stopped driver cases, passenger flow and direct entry. |
+| H9 | A stale downloaded package or renderer dependency interrupts or misdirects local advisories. | Validate provenance and version; expire an unusable snapshot and process withdrawals on reconnection. Keep rendering and route-service data outside the warning path. | Check unknown coverage, corrupt replacement, offline expiry, withdrawal and map failure with otherwise identical inputs. |
 
 All controls are proposals. No field validation, risk acceptance or safety approval has been recorded.
 

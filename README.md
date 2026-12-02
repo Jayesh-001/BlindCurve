@@ -1,6 +1,8 @@
 # BlindCurve
 
-BlindCurve is an experimental offline-first Android project for identifying blind turns and potential oncoming vehicle conflicts on mountainous roads. The planned local predictor uses independently collected geometry. Remote telemetry can add evidence about a participating vehicle. A silent device cannot establish that a bend is clear.
+BlindCurve is an experimental native Android navigation and road hazard advisory app for mountain roads. The planned local predictor uses independent geometry. Fresh, authorized telemetry can add evidence about a participating vehicle. Other traffic remains unknown.
+
+Open the [Android setup guide](android/README.md) for the Phase 2A foundation. The independent [Python simulator](simulation/README.md) provides deterministic engineering fixtures.
 
 ## Activating the project configuration
 

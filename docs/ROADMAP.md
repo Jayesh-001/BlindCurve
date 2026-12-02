@@ -1,27 +1,32 @@
-# Roadmap
+# BlindCurve roadmap
 
-The operator's 2 December 2026 assignment calls architecture and feasibility **Phase 0**. Environment setup is a completed prerequisite. The earlier roadmap called setup Phase 0 and specification Phase 1; this table preserves that crosswalk for historical records.
+BlindCurve is an experimental native Android navigation and road hazard advisory app. Each milestone requires operator authorization. Phase 1B is checkpointed at `e723b8e`. Phase 2A was separately authorized on 2 December 2026. See [progress](PROGRESS.md) for verification status and [handoff](HANDOFF.md) for the next approval boundary.
 
-| Current phase | Earlier roadmap | Deliverable | Exit evidence and authorization |
-| --- | --- | --- | --- |
-| Prerequisite, environment setup | 0 | Six role definitions, limited concurrency, persistent Elephant and fresh Goldfish dispatch | Setup verification recorded in [progress](PROGRESS.md). |
-| 0, architecture and feasibility | 1, specification | Technical specification, specialist research and four independent review assignments | [Final design and handoff](HANDOFF.md) submitted. Design acceptance is separate from an instruction to start development. |
-| 1, offline simulation | 2 | One synthetic bend and two scripted vehicles, causal estimator, simulated transports, independent oracle | Freeze the experiment, replay analytical fixtures and report all held-out outcomes, including misses. |
-| 2, local Android prototype | 3 | Kotlin foreground location, offline geometry, local prediction and audio | Desktop/device replay parity, permission and lifecycle failures, audio onset and energy evidence. |
-| 3, connected bench | 4 | Two enrolled devices, Mosquitto and Spring Boot, followed by an isolated optional P2P experiment | Prove scope and freshness handling. Measure warm, reconnect and no-contact outcomes and incremental energy. |
-| 4, evaluation | 5 | Independent QA, stratified performance and residual hazard review | Decide whether evidence warrants a separately scoped next experiment. |
-
-Phases 1–4 are proposals. No implementation, benchmark, deployment, participant data collection or road trial has been authorized by the Phase 0 assignment.
-
-## Phase 1 milestone boundaries
-
-| Milestone | Approved scope when separately started | Evidence to checkpoint before stopping |
+| Phase | Deliverable | Acceptance evidence |
 | --- | --- | --- |
-| 1A | Python project initialization and one synthetic road geometry | Reproducible environment; endpoints, units, monotone station, both approach arms, closed zone and version/digest checked. |
-| 1B | Two-vehicle motion simulation | Independent analytic truth for approach, pass, acceleration, braking and stop; continuity and zero-speed clamps verified in both directions. |
-| 1C | Deterministic encounter prediction | Causal clean-input baseline, direction, exact in-zone meeting, outside/endpoint and stationary controls agree with independent labels. |
-| 1D | Visualization and warning events | Local states, actual and suppressed onsets, expiry, retreat and rearming are observable; disabling visualization preserves predictor decisions. |
-| 1E | GPS uncertainty and network impairment | Bounded matching and endpoint speed, clock/age rules, authenticated synthetic admissions, blackout, burst delay and duplicate traces replay identically. |
-| 1F | Advanced prediction, benchmarks and independent verification | Compare the frozen baseline against justified alternatives on paired traces. Independent QA checks labeling, denominators, timing, safety invariants and all failed gates. |
+| Setup and 0 | Agent environment, architecture and feasibility | Project setup and the [historical Phase 0 design and reviews](designs/phase-0/SPEC.md) are recorded. Its earlier schedule is preserved at `e723b8e`. |
+| 1A–1B | Independent Python geometry and deterministic two-vehicle motion | Existing checkpoint includes unchanged hairpin geometry, separate truth and observations, 23 passing pytest cases and a two-car demo. |
+| **2A** | Native Kotlin and Compose foundation | Wrapper builds and unit tests pass without credentials. Debug APK launches on a device, all four destinations work, and permission and trip-preview states are visible. Record any blocked checks. |
+| 2B | Interactive Google Map and live location | Map pans and zooms, current location and recenter work for a granted fix, and denied, approximate, disabled, stale and lost location have usable states. Verify map-layer failure separately. |
+| 2C | Destination search and route preview | Select a Places result. Show each route offered by Routes with estimated duration and distance, including single-route and no-route results. Verify service failures and optional Google Maps handoff. |
+| 2D | Local blind-turn advisories using independent test hazards | User starts and ends a foreground driving session. With the app backgrounded or the map/internet disconnected, a valid local approach produces a hands-free cue and a straight control produces none. Stop, suspend, permission loss, invalid geometry and audio failure have explicit outcomes. |
+| 3A | Java Spring Boot modular monolith and PostGIS | Maven build and JUnit pass. Flyway starts a clean PostgreSQL/PostGIS database, migrations repeat safely and a spatial query is exercised. |
+| 3B | Community reporting and verification APIs | Authenticated report submission, stable IDs, proximity and independent segment deduplication, audited moderation and access controls. A lone report never becomes verified. Test adjacent roads and promotion with insufficient evidence. |
+| 3C | Room, offline sync and Android reporting | Guard report interaction, show previous reports with status, submit personally observed hazards, and download verified bundles. Test restart offline, interrupted replacement, invalid bundles, expiration and online revocation. |
+| 4A | Secure MQTT and two-device bench | Two enrolled devices exchange scoped MQTT 5/TLS updates. Reject wrong identity, topic, epoch and stale/replayed data. Demonstrate that connectivity alone does not enable live detection. |
+| 4B | Kotlin encounter prediction | Python and Kotlin replay shared fixtures against independent truth. Check exact same-time in-zone overlap, stopped peers, absent peers, wrong branches and stale onset suppression. |
+| 4C | Network resilience and GPS uncertainty | Replay delay, duplicates, clock skew, outage, stale and biased or ambiguous GNSS fixes. Verify degradation and recovery, and measure actual eligible-to-onset behavior and availability. |
+| 5 | Experimental P2P and advanced navigation | Separate feasibility and terms approval for each. P2P uses shared telemetry admission. In-app navigation requires current SDK eligibility and a compatible integration plan. |
+| 6 | Controlled evaluation and independent safety review | Review stratified results, misses, false cues, lead time, audio/lifecycle behavior, energy and unknown time. Keep the app experimental pending professional validation. |
 
-Update progress and handoff, checkpoint the evidence and stop at each boundary. Review significant changes to the mathematical, security or safety contract before accepting them.
+Python work after Phase 1B is scheduled with the Android feature it validates. Reuse the old 1C–1F criteria where relevant. Local cue replay supports 2D, encounter fixtures and the oracle support 4B, and uncertainty, impairment and benchmarks support 4C and 6. The simulator keeps causal observations and scoring truth separate. Its synthetic tests cannot stand in for Android lifecycle, handset radio, audio or professional road validation.
+
+## Required software and external prerequisites
+
+| When | Software and access |
+| --- | --- |
+| 2A | Android Studio, JDK 17 or a Gradle 9.4.1-supported newer JDK, Android SDK Platform 37, Build Tools 36.0.0, Platform-Tools, and Gradle wrapper access to its distribution and the build repositories. Test on an Android 8.0/API 26+ phone or emulator. See the [Android setup guide](../android/README.md). |
+| 2B–2C | Google Play services test handset or emulator image, billing-enabled Google Cloud project, separately restricted Maps and Places client credentials, and approved Routes access with an appropriate credential boundary. The Phase 2C design must choose and verify that boundary before enabling live requests. |
+| 2D–3C | Independently sourced test hazards; Room; Java and Maven; Spring Web and Spring Data; PostgreSQL with PostGIS; Flyway. Android HTTP uses Retrofit or OkHttp. |
+| 4A onward | Eclipse Mosquitto, TLS and enrollment infrastructure, Spring Integration MQTT, MQTT 5-compatible Android client and two controlled test devices. |
+| Engineering verification | Existing Python environment and pytest, JUnit, Android instrumentation tests, and language-neutral algorithm fixtures shared between Python and Kotlin. |
