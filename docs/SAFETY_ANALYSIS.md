@@ -12,3 +12,5 @@ BlindCurve is an experimental advisory concept. A device can observe only the in
 | H6 | Repeated audio distracts a driver or a muted device masks an advisory. | Specify cue priority, repetition and audio-unavailable behavior. | Exercise overlapping, interrupted and muted cues in controlled evaluation. |
 
 All controls are proposals. No field validation, risk acceptance or safety approval has been recorded.
+
+The [review ledger](designs/phase-0/goldfish_review_report.md) adds required cases for understated terminal speed, same-slab false meetings, stopped participants, full suspension, muted cues, expired authority and cross-transport chronology. The [handoff](HANDOFF.md) records residual limitations and verification boundaries.

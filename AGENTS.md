@@ -28,3 +28,12 @@ Use the installed EGM plugin's `egm-review` for staged feature-design reviews an
 Launch each Goldfish through native fresh-context dispatch (`fork_turns: "none"` or `fork_context: false`, according to the host). Give it its persona, target, standard and selected reading list. Keep the author, prior conversation, private rationale and other reviewers' findings out of its briefing. Project instructions and files may still be visible. If a host cannot supply a fresh thread or a required artifact cannot be read, record the review as incomplete.
 
 Reviewers return findings with severity, location, rationale and evidence. The Elephant records reviewer status and findings under the artifact directory, follows EGM's resolution and user checkpoints, and records accepted decisions or outstanding risks. Preserve prior reports when starting a new review. A setup smoke test does not approve the product design.
+
+## Development workflow and usage
+
+- Use one implementation agent by default. Do not spawn agents for trivial tasks. For ordinary implementation milestones use at most two specialist agents, within the existing three-child limit shared with reviewers.
+- Reserve independent Goldfish reviews for significant changes to mathematics, architecture, networking, security or safety. Never skip a critical safety check to reduce usage. Keep the existing fresh-context and independent QA requirements.
+- Read only project documents relevant to the task. Do not repeat completed research. Reuse existing findings and reviews. Keep agent responses concise.
+- Checkpoint completed work after each substantial task. Maintain `docs/PROGRESS.md` and `docs/HANDOFF.md` with the outcome, evidence, unresolved issues and next authorized boundary.
+- During an approved implementation milestone, prefer working, tested code over excessive documentation. Record the tests actually run and their results. Never fabricate test results or benchmarks.
+- Stop after each approved milestone. Starting the next milestone requires its own authorization.

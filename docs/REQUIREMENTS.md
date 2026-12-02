@@ -1,6 +1,6 @@
 # Requirements
 
-These are planning requirements. Numerical acceptance limits remain open until the team defines scenarios and measurement methods.
+These are planning requirements. The [Phase 0 specification](designs/phase-0/SPEC.md) defines provisional numerical gates, the synthetic scenarios and the measurement denominators. Evidence is pending.
 
 | ID | Observable behavior | Planned verification |
 | --- | --- | --- |

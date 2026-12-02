@@ -1,6 +1,6 @@
 # Performance results
 
-No benchmarks have run. Thresholds and baselines are pending.
+No benchmarks have run. The [Phase 0 specification](designs/phase-0/SPEC.md) defines the proposed baselines, numerical gates and denominators. This record contains no measured results.
 
 | Measure | Proposed unit and denominator | Required breakdown |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Architecture
 
-**Phase 0 recommendation, pending operator approval.** The [technical specification](designs/phase-0/SPEC.md) defines the components, mathematics, interfaces and failure behavior. The [review record](designs/phase-0/goldfish_review_report.md) links the reviewed revision to its findings.
+**Phase 0 design submitted under provisional operator approval.** The [technical specification](designs/phase-0/SPEC.md) defines the components, mathematics, interfaces and failure behavior. The [review record](designs/phase-0/goldfish_review_report.md) links the frozen revision to findings and required verification.
 
 | Responsibility | Owner and contract | Behavior on loss |
 | --- | --- | --- |

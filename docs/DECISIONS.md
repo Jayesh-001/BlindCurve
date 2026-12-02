@@ -9,6 +9,8 @@
 
 ## Open decisions
 
+The operator provisionally accepted D03-D04, synthetic geometry, road-relative encounters and the experimental targets on 2 December 2026. The final [specification](designs/phase-0/SPEC.md) keeps prediction local, uses simultaneous station overlap within the restricted zone and retains quiet/unknown states for missing evidence. The broker forwards telemetry for two enrolled clients; Spring Boot provisions scope off the warning path. These choices keep one causal predictor testable offline. Reconsider thresholds, matching complexity or a second transport only against paired coverage, false-alert, lead and energy evidence. The [review ledger](designs/phase-0/goldfish_review_report.md) records the safety and security trade-offs.
+
 | Question | Owner of the proposal | Evidence needed |
 | --- | --- | --- |
 | Which geometry, matching and uncertainty thresholds support a bend advisory? | Geospatial and simulation | Labeled positive and negative scenarios |
