@@ -1,6 +1,6 @@
 # BlindCurve operator handoff
 
-**2 December 2026. Phase 0 design complete; final acceptance pending.** The approved design direction covers offline bend recognition, road-relative encounter prediction, MQTT 5 over TLS, experimental P2P, independently generated geometry and provisional performance targets. The MVP is one synthetic hairpin and two simulated vehicles. No application implementation or benchmark has started.
+**2 December 2026. Phase 1B complete.** Two vehicles now move independently on the Phase 1A hairpin. Phase 1C awaits approval.
 
 Read the [final specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md) and [Phase 1 milestone table](ROADMAP.md). The original [review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available at checkpoint `b2e52ef`. Reuse them when relevant.
 
@@ -9,7 +9,20 @@ Read the [final specification](designs/phase-0/SPEC.md), [review dispositions](d
 - All four independent assignments returned findings on revision A. Revision B corrects terminal speed after acceleration/braking, requires a simultaneous in-zone meeting, and defines stopped-vehicle priority, presentation expiry and repeat cues.
 - The receiver binds observation origin to counterpart and transport, checks original acquisition chronology, and enforces the earliest evidence/authorization/clock cutoff. The same privacy boundary applies before sending station data.
 - The offline control, fixed holdout mix, common impairment traces and warm timing denominator distinguish local capability from delivery and audio outcomes. The acceptance gates are specified. Their outcomes remain unmeasured.
-- Operator decision outstanding: accept revision B's design-level dispositions. A separate instruction to start **1A** authorizes only Python initialization and synthetic geometry. Stop after its geometry and provenance checks, checkpoint progress and update this handoff.
+- Revision B and its review dispositions at `f7371b1` satisfied the design gate for the operator's conditional Phase 1A authorization. Future safety and performance verification remain open.
+
+## Phase 1A checkpoint
+
+- Use `simulation.geometry.synthetic_hairpin()`. The fixture has 337 ordered coordinates, reference length 334.2477796076938 m, and a closed zone from 120 m to 214.2477796076938 m. Route ID is `synthetic-hairpin`, geometry version is `1`, and this run's digest is `cd50f357618f77eeb3d10c074e2450a94c7968cdfc7b266144ea59aded6bedfb`.
+- Ten analytic and validation tests passed in the isolated Python 3.13.9 environment. Matplotlib generated a verified PNG. Setup and run commands are in the [simulation guide](../simulation/README.md). The locally sourced NumPy build emitted an MKL initialization warning during rendering. The render and image integrity check succeeded.
+- The geometry uses a planar centerline and a labeled blind interval. Reference stations follow the analytic arc, while interpolation follows nearby polyline chords. The fixture provides no real sight-distance, terrain or lane model.
+
+## Phase 1B checkpoint
+
+- Load the [sample scenario](../simulation/scenarios/two_vehicles.json) with `load_scenario`. Construct `MotionSimulation` with the road and the loaded scenario. Query `truth_at(t)` for continuous reference states and use `observations()` for sampled states with east/north coordinates.
+- Pytest passed 23 cases. The animation command in the [simulation guide](../simulation/README.md) generated an 81-frame demo. The Python environment is unchanged from Phase 1A.
+- Motion follows each vehicle's fixed direction and piecewise constant acceleration. Braking stops at zero. A later positive acceleration can restart travel in the same direction. A route endpoint is absorbing. Observations are exact samples of the synthetic truth at this milestone.
+- Once Phase 1C is approved, use the continuous trajectory as the reference for independent encounter labels. Keep truth outside predictor inputs, and use the acceptance boundary in the [roadmap](ROADMAP.md).
 
 ## Remaining limitations and evidence gates
 

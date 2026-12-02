@@ -1,0 +1,21 @@
+{
+  "duration_s": 16.0,
+  "step_s": 0.2,
+  "vehicles": [
+    {
+      "vehicle_id": "A",
+      "station_m": 30.0,
+      "speed_mps": 9.0,
+      "direction": 1,
+      "acceleration_mps2": 1.0,
+      "changes": [{"time_s": 3.0, "acceleration_mps2": 0.0}]
+    },
+    {
+      "vehicle_id": "B",
+      "station_m": 305.0,
+      "speed_mps": 11.0,
+      "direction": -1,
+      "changes": [{"time_s": 11.0, "acceleration_mps2": -3.0}]
+    }
+  ]
+}
