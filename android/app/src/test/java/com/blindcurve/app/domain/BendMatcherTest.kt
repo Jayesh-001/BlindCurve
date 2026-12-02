@@ -37,8 +37,11 @@ class BendMatcherTest {
         assertEquals(BendContext.AHEAD, approach.context)
         assertEquals(74.0, approach.distanceM, 1e-6)
         val reverse = BendMatcher(track)
-        reverse.sample(track, 307.0, 1)
-        assertEquals(BendContext.AHEAD, reverse.sample(track, 287.0, 2).context)
+        reverse.sample(track, 303.0, 1)
+        assertEquals(BendContext.AHEAD, reverse.sample(track, 283.0, 2).context)
+        val outsideReverse = BendMatcher(track)
+        outsideReverse.sample(track, 307.0, 1)
+        assertEquals(BendContext.NO_ADVISORY, outsideReverse.sample(track, 287.0, 2).context)
         val exit = BendMatcher(track)
         exit.sample(track, 245.0, 1)
         assertEquals(BendContext.NO_ADVISORY, exit.sample(track, 265.0, 2).context)
@@ -86,6 +89,26 @@ class BendMatcherTest {
         assertEquals(BendContext.LOCATION_UNCERTAIN, BendMatcher(pair).evaluate(
             LocationFix(between, 1f, ns(1)), ns(1),
         ).context)
+    }
+
+    @Test fun newerReversalOverridesDisplacementFromOldestBaseline() {
+        val track = straightBundle()
+        val matcher = BendMatcher(track)
+        matcher.sample(track, 105.0, 1, speed = 15f, accuracy = 0f)
+        assertEquals(BendContext.AHEAD, matcher.sample(track, 125.0, 2, speed = 15f, accuracy = 0f).context)
+        val now = ns(2) + 800_000_000
+        val retreat = location(track, 113.0, 2, speed = 7f, accuracy = 0f).copy(acquiredElapsedRealtimeNanos = now)
+        assertNull(matcher.evaluate(retreat, now).approach)
+    }
+
+    @Test fun definiteStopDiscardsEvenUnconfirmedMovingHistory() {
+        val track = straightBundle()
+        val matcher = BendMatcher(track)
+        matcher.sample(track, 105.0, 1, speed = 7f, accuracy = 0f)
+        val stoppedAt = ns(1) + 500_000_000
+        val stopped = location(track, 112.0, 1, speed = 0f, accuracy = 0f).copy(acquiredElapsedRealtimeNanos = stoppedAt)
+        assertNull(matcher.evaluate(stopped, stoppedAt).approach)
+        assertNull(matcher.sample(track, 118.0, 2, speed = 6f, accuracy = 0f).approach)
     }
 
     @Test fun honorsTheExperimentalWidthGate() {

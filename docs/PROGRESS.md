@@ -1,6 +1,6 @@
 # Progress
 
-Updated 2026-12-02. Phase 2C passed operator build and device verification. The operator approved Phase 2D.
+Updated 2026-12-02. Phase 2C passed operator build and device verification. Phase 2D implementation and standalone checks are complete. Gradle, handset regression and verified live-road data acceptance remain open.
 
 | Item | Status |
 | --- | --- |
@@ -29,4 +29,7 @@ Updated 2026-12-02. Phase 2C passed operator build and device verification. The 
 | Phase 2C focused review | Independent lifecycle, privacy and safety review covered failed promotion, callback cleanup and ownership, GPS recovery, and notification denial. The fixes add a visible-start path with immediate promotion, process-wide diagnostics handoff, cleanup acknowledgement and failure reporting, and recovery that requires a new fix. |
 | Phase 2C verification | AAPT2 linked resources and manifest. All Android Kotlin production and test sources compiled separately against cached dependencies, and standalone JUnit passed 25 tests, including the existing 15. The Gradle wrapper hit an inaccessible cache lock and a writable-cache retry could not connect to the daemon. ADB could not create its interrupt socketpair. The Phase 2C Gradle build, lint and targeted phone checks remain pending. |
 | Phase 2C operator closure | Full Gradle debug APK build, unit-test task and lint passed. The operator installed and launched the app on OnePlus CPH2767, Android 16, and confirmed trip start/end, the elapsed-time and estimated-distance summary and targeted foreground-service checks. A stationary trip showed 2 min 54 s and 0.00 km. |
-| Next boundary | Phase 2D authorized. Full Phase 2 manual regression follows Phase 2D. |
+| Phase 2D recovered work | Checkpoint `6dc222f` contained route geometry, versioned hazard assets, offline matching, warning/UI/audio wiring, and deterministic tests. The worktree was clean at resume. |
+| Phase 2D review and corrections | One replacement [independent Goldfish review](designs/phase-2d-review.md) completed after the original reviewer returned no findings due to a usage limit. Added conservative stop and reversal checks, player progress-based audio deduplication, and regression controls. Live-road device acceptance remains blocked by absent verified geometry. |
+| Phase 2D verification | Standalone compile against cached Android/Compose dependencies passed. AAPT2 linked resources, Python verified the debug fixture digest and geometry, and 42 JUnit tests passed including the original 25. Gradle tasks stopped before execution because the wrapper lock was access-denied. ADB listed no connected device. |
+| Next boundary | Run the [full Phase 2 manual regression](../android/README.md#phase-2-manual-regression-checklist) on the operator host/device. Phase 3 requires explicit approval. |

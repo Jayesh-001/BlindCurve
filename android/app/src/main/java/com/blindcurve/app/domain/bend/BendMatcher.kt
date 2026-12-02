@@ -1,7 +1,6 @@
 package com.blindcurve.app.domain.bend
 
 import com.blindcurve.app.domain.LocationFix
-import kotlin.math.abs
 
 internal const val WARNING_FIX_AGE_NANOS = 1_000_000_000L
 private const val MAX_HISTORY_GAP = 2_000_000_000L
@@ -18,7 +17,7 @@ internal data class BendDecision(
 )
 
 internal class BendMatcher(private val bundle: HazardBundle?) {
-    private data class Match(val station: StationInterval, val at: Long, val speed: StationInterval?)
+    private data class Match(val station: StationInterval, val at: Long)
     private var lastAcquisition: Long? = null
     private var previous = emptyMap<RoadKey, List<StationInterval>>()
     private val history = mutableListOf<Match>()
@@ -64,35 +63,28 @@ internal class BendMatcher(private val bundle: HazardBundle?) {
 
     private fun direction(road: Road, station: StationInterval, at: Long, fix: LocationFix): Int {
         history.removeAll { at - it.at > MAX_HISTORY_GAP }
-        val earlier = history.firstOrNull { at - it.at >= MIN_BASELINE }
+        val baseline = history.filter { at - it.at >= MIN_BASELINE }
         val speed = fix.speedInterval()
-        val current = Match(station, at, speed)
+        val current = Match(station, at)
         history.add(current)
         if (speed == null && fix.speedMetersPerSecond?.let { it == 0f || it > SPEED_CAP } == true) {
             resetTo(current)
             return 0
         }
         if (speed?.hi?.let { it <= 0.5 } == true) {
-            // A stopped sample immediately suppresses approach; prolonged overlap also resets the baseline.
-            val stable = earlier != null && history.dropWhile { it.at < earlier.at }.let { samples ->
-                samples.all { it.speed?.hi?.let { upper -> upper <= 0.5 } == true } &&
-                    samples.maxOf { it.station.lo } <= samples.minOf { it.station.hi }
-            }
-            if (stable || confirmedSign != 0) resetTo(current)
-            return 0
-        }
-        if (earlier == null) return 0
-        val lo = station.lo - earlier.station.hi
-        val hi = station.hi - earlier.station.lo
-        val sign = when {
-            lo > 0.5 -> 1
-            hi < -0.5 -> -1
-            else -> return 0
-        }
-        if (confirmedSign != 0 && confirmedSign != sign) {
             resetTo(current)
             return 0
         }
+        val earlier = baseline.firstOrNull() ?: return 0
+        val sign = signedDisplacement(earlier.station, station)
+        val priorSign = if (confirmedSign != 0) confirmedSign else sign
+        if (priorSign != 0 && baseline.any { signedDisplacement(it.station, station) == -priorSign }) {
+            resetTo(current)
+            return 0
+        }
+        if (sign == 0) return 0
+        val lo = station.lo - earlier.station.hi
+        val hi = station.hi - earlier.station.lo
         val seconds = (at - earlier.at) / 1_000_000_000.0
         val minSpeed = maxOf(0.0, (if (sign == 1) lo else -hi) / seconds - 5 * seconds / 2)
         val maxSpeed = minOf(SPEED_CAP, (if (sign == 1) hi else -lo) / seconds + 2 * seconds / 2)
@@ -116,6 +108,12 @@ internal class BendMatcher(private val bundle: HazardBundle?) {
         }
         confirmedSign = sign
         return sign
+    }
+
+    private fun signedDisplacement(from: StationInterval, to: StationInterval): Int = when {
+        to.lo - from.hi > 0.5 -> 1
+        to.hi - from.lo < -0.5 -> -1
+        else -> 0
     }
 
     private fun decide(data: HazardBundle, road: Road, station: StationInterval, sign: Int, at: Long): BendDecision {

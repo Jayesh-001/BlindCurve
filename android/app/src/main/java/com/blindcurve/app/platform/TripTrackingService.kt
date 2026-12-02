@@ -109,16 +109,18 @@ class TripTrackingService : Service() {
                 manager?.let(LocationManagerCompat::isLocationEnabled) == true
         }
         warnings = warningSession
-        warningWatchdog = scope.launch {
-            while (true) {
-                warningSession.tick()
-                delay(100)
+        if (hazardData != null) {
+            warningWatchdog = scope.launch {
+                while (true) {
+                    warningSession.tick()
+                    delay(100)
+                }
             }
         }
         tracking = scope.launch {
             try {
                 val tracker = TripRuntime.tracker(applicationContext)
-                if (hazardData == null) session.track(id, access, tracker, onWarningFix = warningSession::observe)
+                if (hazardData == null) session.track(id, access, tracker)
                 else session.track(id, access, tracker, intervalMillis = 200, onWarningFix = warningSession::observe)
                 session.requestStop(id, TripEndReason.TRACKING_FAILED)
             } catch (error: CancellationException) {

@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.blindcurve.app.domain.LocationFix
 import com.blindcurve.app.domain.bend.AudioAvailability
 import com.blindcurve.app.domain.bend.BendContext
+import com.blindcurve.app.domain.bend.WARNING_FIX_AGE_NANOS
 import com.blindcurve.app.domain.bend.WarningSession
 import com.blindcurve.app.domain.bend.WarningView
 import com.blindcurve.app.platform.BendHazardRepository
@@ -34,10 +35,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal fun WarningPanel(view: WarningView) {
     val deadline = view.expiresAtNanos
     var expired by remember(deadline) { mutableStateOf(false) }
-    LifecycleResumeEffect(deadline) {
-        onPauseOrDispose {
-            if (deadline != null && SystemClock.elapsedRealtimeNanos() >= deadline) expired = true
-        }
+    var pausedAt by remember { mutableStateOf<Long?>(null) }
+    LifecycleResumeEffect(Unit) {
+        onPauseOrDispose { pausedAt = SystemClock.elapsedRealtimeNanos() }
     }
     LaunchedEffect(deadline) {
         if (deadline != null) {
@@ -46,7 +46,8 @@ internal fun WarningPanel(view: WarningView) {
             expired = true
         }
     }
-    val current = if (expired || (deadline != null && SystemClock.elapsedRealtimeNanos() >= deadline)) {
+    val predatesPause = deadline != null && pausedAt?.let { deadline - WARNING_FIX_AGE_NANOS < it } == true
+    val current = if (expired || predatesPause || (deadline != null && SystemClock.elapsedRealtimeNanos() >= deadline)) {
         BendContext.LOCATION_UNCERTAIN
     } else view.context
     OutlinedCard(Modifier.fillMaxWidth()) {

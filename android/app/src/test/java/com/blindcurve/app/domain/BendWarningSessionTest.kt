@@ -1,7 +1,14 @@
 package com.blindcurve.app.domain
 
 import com.blindcurve.app.domain.bend.*
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -77,6 +84,57 @@ class BendWarningSessionTest {
         }
     }
 
+    @Test fun cancellingBeforePlaybackProgressDoesNotConsumeTraversal() {
+        audio.hasProgress = false
+        sample(105.0, 1)
+        sample(125.0, 2)
+        assertEquals(1, audio.plays)
+        audio.status = AudioAvailability.SILENCED
+        time += 100_000_000
+        session.tick()
+        assertFalse(audio.playing)
+        audio.status = AudioAvailability.READY
+        time = ns(2) + 600_000_000
+        session.tick()
+        assertEquals(2, audio.plays)
+        audio.hasProgress = true
+        session.tick()
+        audio.status = AudioAvailability.SILENCED
+        session.tick()
+        audio.status = AudioAvailability.READY
+        sample(145.0, 3)
+        assertEquals(2, audio.plays)
+    }
+
+    @Test fun tripProviderHookDeliversEligibleFixesAndTripStopCancelsAudio() = runBlocking {
+        withTimeout(3_000) {
+            val events = Channel<LocationObservation>()
+            val tracker = object : LocationTracker {
+                override fun observations(access: LocationAccess, intervalMillis: Long) = flow {
+                    for (event in events) emit(event)
+                }
+            }
+            val trip = TripSession({ time }, { 0L })
+            val id = checkNotNull(trip.requestStart())
+            trip.promoted(id)
+            val warning = WarningSession(bundle, audio, { time }, output) { trip.state.value.tracking }
+            val tracking = launch { trip.track(id, LocationAccess.PRECISE, tracker, onWarningFix = warning::observe) }
+            for ((station, t) in listOf(105.0 to 1L, 125.0 to 2L)) {
+                time = ns(t)
+                events.send(LocationObservation.Fix(location(bundle, station, t), time))
+                trip.state.first { it.gps.fix?.acquiredElapsedRealtimeNanos == ns(t) }
+            }
+            assertEquals(BendContext.AHEAD, output.value.context)
+            assertTrue(audio.playing)
+            trip.requestStop(id)
+            warning.tick()
+            assertNull(output.value.advisory)
+            assertFalse(audio.playing)
+            warning.close()
+            tracking.cancelAndJoin()
+        }
+    }
+
     private fun sample(station: Double, seconds: Long): LocationFix {
         time = ns(seconds)
         val fix = location(bundle, station, seconds)
@@ -88,9 +146,11 @@ class BendWarningSessionTest {
         var status = AudioAvailability.READY
         var plays = 0
         var playing = false
+        var hasProgress = true
         var closed = false
         var beforePlay: () -> Unit = {}
         override fun availability() = status
+        override fun playbackStarted() = playing && hasProgress
         override fun play(stillEligible: () -> Boolean): Boolean {
             beforePlay()
             if (!stillEligible()) return false

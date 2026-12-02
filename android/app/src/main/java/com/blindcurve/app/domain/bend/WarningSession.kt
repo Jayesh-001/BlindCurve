@@ -7,6 +7,7 @@ internal enum class AudioAvailability { IDLE, INITIALIZING, READY, SILENCED, UNA
 internal interface AdvisoryAudio : AutoCloseable {
     fun availability(): AudioAvailability
     fun play(stillEligible: () -> Boolean): Boolean
+    fun playbackStarted(): Boolean
     fun stop()
 }
 
@@ -29,6 +30,7 @@ internal class WarningSession(
     private val hasData = bundle != null
     private val sounded = mutableSetOf<BendKey>()
     private var playback: BendKey? = null
+    private var submittedAt = 0L
     private var nextAttempt = 0L
     private var decision = BendDecision(if (hasData) BendContext.LOCATION_UNCERTAIN else BendContext.NO_DATA)
     private var lastFixNanos: Long? = null
@@ -55,17 +57,21 @@ internal class WarningSession(
         }
         val eligible = decision.approach?.takeIf { it.context == BendContext.AHEAD }
         val available = audio?.availability() == AudioAvailability.READY
+        playback?.let { key -> if (key !in decision.rearm && audio?.playbackStarted() == true) sounded += key }
         // A cue initiated on approach may finish inside the same bend if fresh evidence continues.
-        if (playback != null && (decision.approach?.key != playback || !available)) stopPlayback()
-        if (eligible != null && eligible.key !in sounded && available && now >= nextAttempt) {
+        val pending = playback != null && playback !in sounded
+        if (playback != null && (decision.approach?.key != playback || !available ||
+                (pending && (eligible?.key != playback || now - submittedAt >= 500_000_000)))
+        ) stopPlayback()
+        if (eligible != null && playback == null && eligible.key !in sounded && available && now >= nextAttempt) {
             nextAttempt = now + 500_000_000
-            val submitted = audio?.play {
+            val submitted = audio.play {
                 !closed && operational() && decision.approach == eligible &&
                     decision.expiresAtNanos?.let { nowNanos() < it } == true
-            } == true
+            }
             if (submitted) {
-                sounded += eligible.key
                 playback = eligible.key
+                submittedAt = now
             }
         }
         publish()
