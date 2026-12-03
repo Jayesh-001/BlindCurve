@@ -21,13 +21,16 @@ internal data class WarningView(
 
 internal class WarningSession(
     bundle: HazardBundle?,
-    private val audio: AdvisoryAudio?,
+    audio: AdvisoryAudio?,
     private val nowNanos: () -> Long,
     private val output: MutableStateFlow<WarningView>,
     private val operational: () -> Boolean = { true },
 ) : AutoCloseable {
-    private val matcher = BendMatcher(bundle)
-    private val hasData = bundle != null
+    private var matcher = BendMatcher(bundle)
+    private var hasData = bundle != null
+    private var audio = audio
+    private var datasetDeadline: Long? = null
+    private var datasetEligible: () -> Boolean = { true }
     private val sounded = mutableSetOf<BendKey>()
     private var playback: BendKey? = null
     private var submittedAt = 0L
@@ -38,8 +41,32 @@ internal class WarningSession(
 
     init { publish() }
 
+    fun useDataset(
+        bundle: HazardBundle?,
+        deadline: Long?,
+        contentsChanged: Boolean,
+        stillEligible: () -> Boolean,
+        createAudio: () -> AdvisoryAudio,
+        unchangedZones: Set<String> = emptySet(),
+    ) {
+        if (closed) return
+        if (contentsChanged || hasData != (bundle != null)) {
+            playback?.let { if (audio?.playbackStarted() == true) sounded += it }
+            stopPlayback()
+            matcher = BendMatcher(bundle)
+            hasData = bundle != null
+            sounded.removeAll { it.zoneId !in unchangedZones }
+            lastFixNanos = null
+            decision = unknownDecision()
+        }
+        datasetDeadline = deadline
+        datasetEligible = stillEligible
+        if (hasData && audio == null) audio = createAudio()
+        tick()
+    }
+
     fun observe(fix: LocationFix?) {
-        if (closed || !operational()) return
+        if (closed || !operational() || !dataCurrent(nowNanos())) return
         if (fix != null && fix.acquiredElapsedRealtimeNanos == lastFixNanos) return
         if (fix != null) lastFixNanos = fix.acquiredElapsedRealtimeNanos
         decision = matcher.evaluate(fix, nowNanos())
@@ -50,12 +77,21 @@ internal class WarningSession(
     fun tick() {
         if (closed) return
         val now = nowNanos()
-        if (!operational()) {
+        if (!dataCurrent(now)) {
+            if (hasData) {
+                matcher = BendMatcher(null)
+                hasData = false
+                lastFixNanos = null
+                sounded.clear()
+            }
+            decision = unknownDecision()
+        } else if (!operational()) {
             decision = matcher.evaluate(null, now)
         } else if (decision.expiresAtNanos?.let { now >= it } == true) {
-            decision = BendDecision(if (hasData) BendContext.LOCATION_UNCERTAIN else BendContext.NO_DATA)
+            decision = unknownDecision()
         }
         val eligible = decision.approach?.takeIf { it.context == BendContext.AHEAD }
+        val audio = audio
         val available = audio?.availability() == AudioAvailability.READY
         playback?.let { key -> if (key !in decision.rearm && audio?.playbackStarted() == true) sounded += key }
         // A cue initiated on approach may finish inside the same bend if fresh evidence continues.
@@ -66,7 +102,7 @@ internal class WarningSession(
         if (eligible != null && playback == null && eligible.key !in sounded && available && now >= nextAttempt) {
             nextAttempt = now + 500_000_000
             val submitted = audio.play {
-                !closed && operational() && decision.approach == eligible &&
+                !closed && operational() && dataCurrent(nowNanos()) && decision.approach == eligible &&
                     decision.expiresAtNanos?.let { nowNanos() < it } == true
             }
             if (submitted) {
@@ -78,11 +114,18 @@ internal class WarningSession(
     }
 
     private fun publish() {
+        val cueDeadline = decision.expiresAtNanos?.let { fixDeadline ->
+            datasetDeadline?.let { minOf(fixDeadline, it) } ?: fixDeadline
+        }
         output.value = WarningView(
-            decision.context, hasData, decision.approach, decision.expiresAtNanos,
+            decision.context, hasData, decision.approach, cueDeadline,
             audio?.availability() ?: AudioAvailability.IDLE,
         )
     }
+
+    private fun dataCurrent(now: Long) = (datasetDeadline?.let { now < it } ?: true) && datasetEligible()
+
+    private fun unknownDecision() = BendDecision(if (hasData) BendContext.LOCATION_UNCERTAIN else BendContext.NO_DATA)
 
     private fun stopPlayback() {
         playback = null

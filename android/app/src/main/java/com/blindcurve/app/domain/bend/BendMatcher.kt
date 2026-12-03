@@ -41,6 +41,7 @@ internal class BendMatcher(private val bundle: HazardBundle?) {
         val raw = data.roads.associate { road ->
             road.key to road.candidateStations(fix.position, 2 * accuracy.toDouble() + road.mapErrorM + 2)
         }.filterValues { it.isNotEmpty() }
+        if (raw.keys.map { it.id }.toSet().size != raw.size) return invalidate(raw)
         if (last != null && at - last > MAX_HISTORY_GAP) return invalidate(raw)
         val feasible = if (previous.isEmpty() || last == null) raw else {
             val reachable = SPEED_CAP * ((at - last) / 1_000_000_000.0)

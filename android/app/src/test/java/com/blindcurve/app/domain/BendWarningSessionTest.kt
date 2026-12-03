@@ -84,6 +84,60 @@ class BendWarningSessionTest {
         }
     }
 
+    @Test fun downloadDuringEmptyTripWaitsForNewFixesAndWithdrawalStopsAudio() {
+        var admitted = true
+        WarningSession(null, null, { time }, output).use { trip ->
+            trip.observe(location(bundle, 105.0, 1))
+            trip.useDataset(bundle, ns(10), true, { admitted }, { audio })
+            assertNull(output.value.advisory)
+            time = ns(2)
+            trip.observe(location(bundle, 105.0, 2))
+            assertEquals(0, audio.plays)
+            time = ns(3)
+            trip.observe(location(bundle, 125.0, 3))
+            assertTrue(audio.playing)
+            admitted = false
+            trip.tick()
+            assertFalse(audio.playing)
+            assertEquals(BendContext.NO_DATA, output.value.context)
+        }
+    }
+
+    @Test fun datasetExpiryDuringAudioOnsetBlocksPlaybackEvenWithFreshFix() {
+        session.useDataset(bundle, ns(2) + 5, true, { true }, { audio })
+        audio.beforePlay = { time = ns(2) + 5 }
+        sample(105.0, 1)
+        sample(125.0, 2)
+        assertEquals(0, audio.plays)
+        session.tick()
+        assertEquals(BendContext.NO_DATA, output.value.context)
+    }
+
+    @Test fun periodicDownloadWithUnchangedContentsDoesNotRearmCue() {
+        session.useDataset(bundle, ns(6), true, { true }, { audio })
+        sample(105.0, 1)
+        sample(125.0, 2)
+        assertEquals(1, audio.plays)
+        session.useDataset(bundle, ns(12), false, { true }, { audio })
+        sample(145.0, 3)
+        assertEquals(1, audio.plays)
+    }
+
+    @Test fun unrelatedPublicationDoesNotRepeatAnAlreadySpokenCue() {
+        session.useDataset(bundle, ns(10), true, { true }, { audio })
+        sample(105.0, 1)
+        sample(125.0, 2)
+        val key = RoadKey("distant-fixture", "1")
+        val distant = Road(key, LocalFrame(GeoPoint(0.01, 0.0)), listOf(PointM(0.0, 0.0), PointM(400.0, 0.0)), null, 1.0)
+        val more = bundle.copy(roads = bundle.roads + distant,
+            turns = bundle.turns + BlindTurn(BendKey(key, "distant-bend"), StationInterval(180.0, 210.0), setOf(1)))
+        session.useDataset(more, ns(12), true, { true }, { audio }, unchangedZones = setOf("test-bend"))
+        sample(135.0, 3)
+        sample(155.0, 4)
+        assertEquals(BendContext.AHEAD, output.value.context)
+        assertEquals(1, audio.plays)
+    }
+
     @Test fun cancellingBeforePlaybackProgressDoesNotConsumeTraversal() {
         audio.hasProgress = false
         sample(105.0, 1)

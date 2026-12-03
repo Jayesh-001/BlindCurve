@@ -32,11 +32,16 @@ import com.blindcurve.app.domain.InternetStatus
 import com.blindcurve.app.domain.LocationAccess
 import com.blindcurve.app.domain.TripState
 import com.blindcurve.app.domain.bend.WarningView
+import com.blindcurve.app.remote.AccountSession
+import com.blindcurve.app.remote.BackendStatus
+import com.blindcurve.app.remote.ReportRepository
+import com.blindcurve.app.remote.HazardSync
 
 private enum class Screen(val title: String) {
     HOME("BlindCurve"),
     SEARCH("Destination search"),
     REPORT("Report a hazard"),
+    ACCOUNT("Account"),
     SETTINGS("Settings"),
 }
 
@@ -72,6 +77,10 @@ internal fun BlindCurveApp(
     gps: GpsDiagnostics,
     trip: TripState,
     warnings: WarningView,
+    backendStatus: BackendStatus,
+    account: AccountSession,
+    reports: ReportRepository,
+    hazards: HazardSync,
     debugDemoEnabled: Boolean,
     tripNotificationsVisible: Boolean,
     startTrip: () -> Unit,
@@ -102,6 +111,7 @@ internal fun BlindCurveApp(
                     },
                     actions = {
                         if (screen == Screen.HOME) {
+                            TextButton(onClick = { navigation.navigate(Screen.ACCOUNT.name) }) { Text("Account") }
                             TextButton(onClick = { navigation.navigate(Screen.SETTINGS.name) }) {
                                 Text("Settings")
                             }
@@ -118,6 +128,7 @@ internal fun BlindCurveApp(
                 composable(Screen.HOME.name) {
                     HomeScreen(
                         internet = internet,
+                        backendStatus = backendStatus,
                         locationAccess = locationAccess,
                         trip = trip,
                         warnings = warnings,
@@ -134,10 +145,18 @@ internal fun BlindCurveApp(
                     )
                 }
                 composable(Screen.SEARCH.name) { DestinationSearchScreen() }
-                composable(Screen.REPORT.name) { HazardReportScreen() }
+                composable(Screen.REPORT.name) {
+                    HazardReports(
+                        reports, account, gps, trip, locationAccess, startDiagnostics, stopDiagnostics,
+                    ) { navigation.navigate(Screen.ACCOUNT.name) }
+                }
+                composable(Screen.ACCOUNT.name) { AccountScreen(account) }
                 composable(Screen.SETTINGS.name) {
                     SettingsScreen(internet, locationAccess, requestLocation, openPermissionSettings,
-                        debugDemoEnabled && !trip.ownsLocation)
+                        debugDemoEnabled && !trip.ownsLocation) {
+                        HazardDownload(hazards, account, gps, locationAccess, trip.ownsLocation,
+                            startDiagnostics, stopDiagnostics)
+                    }
                 }
             }
         }
@@ -147,6 +166,7 @@ internal fun BlindCurveApp(
 @Composable
 private fun HomeScreen(
     internet: InternetStatus,
+    backendStatus: BackendStatus,
     locationAccess: LocationAccess,
     trip: TripState,
     warnings: WarningView,
@@ -217,6 +237,7 @@ private fun HomeScreen(
 
         HorizontalDivider()
         Text(internet.label(), style = MaterialTheme.typography.labelLarge)
+        Text(backendStatus.label)
         Text("Live vehicle detection unavailable. Other traffic unknown.")
     }
 }
@@ -276,21 +297,13 @@ private fun DestinationSearchScreen() {
 }
 
 @Composable
-private fun HazardReportScreen() {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Report a blind turn or dangerous road segment based on what you observed.")
-        Text("Use reporting only when safely parked or travelling as a passenger.")
-        Text("Report submission and map pins are unavailable in this build.")
-    }
-}
-
-@Composable
 private fun SettingsScreen(
     internet: InternetStatus,
     locationAccess: LocationAccess,
     requestLocation: () -> Unit,
     openPermissionSettings: () -> Unit,
     showSyntheticDemo: Boolean,
+    hazardSettings: @Composable () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -304,6 +317,7 @@ private fun SettingsScreen(
         HorizontalDivider()
         Text(internet.label())
         Text("Live vehicle detection unavailable. Other traffic unknown.")
+        hazardSettings()
         if (showSyntheticDemo) SyntheticBendDemo()
     }
 }

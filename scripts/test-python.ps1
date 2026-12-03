@@ -1,0 +1,19 @@
+[CmdletBinding()]
+param([string]$PythonPath)
+
+. "$PSScriptRoot/test-tools.ps1"
+
+Push-Location $TestRoot
+try {
+    $python = Resolve-TestPython -PythonPath $PythonPath
+    Assert-TestPython -Python $python
+    & $python -m pytest
+    if ($LASTEXITCODE -ne 0) { throw "pytest failed with exit code $LASTEXITCODE." }
+    Write-Host 'PASS Python simulation'
+    exit 0
+} catch {
+    Write-Host "FAIL Python simulation - $($_.Exception.Message)"
+    exit 1
+} finally {
+    Pop-Location
+}

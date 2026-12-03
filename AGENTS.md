@@ -40,8 +40,9 @@ Reviewers return findings with severity, location, rationale and evidence. The E
 
 ## Testing workflow
 
-- Run relevant automated tests after functional implementation milestones, compilation checks after source-code changes, and lint after significant Android changes.
-- Require targeted physical-device smoke tests for new hardware-dependent functionality.
-- Perform comprehensive manual regression testing at the end of each major phase. Run the full Phase 2 regression after Phase 2D.
+- Own verification end to end. For each meaningful milestone, implement, add or update targeted tests, execute checks, diagnose failures, correct defects, rerun affected checks, and record actual outcomes. Run compilation after source changes and lint after significant Android changes.
+- Assign independent execution, integration and coverage checks to `qa_engineer` where appropriate. Use the repository PowerShell scripts and `test-all.ps1` for repeatable regression. Use isolated Testcontainers for API tests and CI for checks that the local host blocks.
+- Request narrowly scoped host permission only when necessary and supported. Keep sandbox and security controls enabled. Keep credentials and the persistent development database outside automated tests.
+- Reserve manual checks for physical GPS accuracy, actual audible warnings, device-specific behavior and separately approved controlled field validation. Route routine API, terminal and build verification through automation. Ask the operator only when a material blocker requires intervention.
 - Defer cosmetic and noncritical improvements when appropriate. Never defer known critical correctness, security, privacy or safety failures.
 - Record only tests actually run and their results. Do not fabricate successful tests or benchmarks, or repeat completed verification unnecessarily.

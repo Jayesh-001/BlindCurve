@@ -134,10 +134,11 @@ internal class Road(
     }
 }
 
-internal enum class HazardSource { VERIFIED_OFFLINE, SYNTHETIC_DEMO }
+internal enum class HazardSource { VERIFIED_OFFLINE, SYNTHETIC_DEMO, VERIFIED_REMOTE }
 internal data class HazardBundle(val source: HazardSource, val roads: List<Road>, val turns: List<BlindTurn>) {
     init {
-        require(roads.isNotEmpty() && roads.map { it.key.id }.distinct().size == roads.size)
+        require(roads.isNotEmpty() && roads.map { it.key }.toSet().size == roads.size)
+        require(source == HazardSource.VERIFIED_REMOTE || roads.map { it.key.id }.toSet().size == roads.size)
         require(turns.isNotEmpty() && turns.map { it.key }.distinct().size == turns.size)
         require(turns.all { turn ->
             val road = roads.singleOrNull { it.key == turn.key.road }

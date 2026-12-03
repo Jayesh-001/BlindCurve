@@ -19,6 +19,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -28,9 +30,12 @@ import com.blindcurve.app.domain.LocationAccess
 import com.blindcurve.app.platform.TripRuntime
 import com.blindcurve.app.platform.TripTrackingService
 import com.blindcurve.app.platform.internetStatus
+import com.blindcurve.app.remote.BackendRuntime
 import com.blindcurve.app.ui.BlindCurveApp
 import com.blindcurve.app.ui.LocationDiagnosticsViewModel
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var diagnostics: LocationDiagnosticsViewModel
@@ -66,11 +71,32 @@ class MainActivity : ComponentActivity() {
         refreshLocationAccess()
         val connectivity = getSystemService(ConnectivityManager::class.java)?.internetStatus()
             ?: flowOf(InternetStatus.UNAVAILABLE)
+        val backend = BackendRuntime.get(applicationContext)
         setContent {
             val internet by connectivity.collectAsStateWithLifecycle(InternetStatus.CHECKING)
             val gps by diagnostics.diagnostics.collectAsStateWithLifecycle()
             val trip by TripRuntime.session.state.collectAsStateWithLifecycle()
             val warnings by TripRuntime.warnings.collectAsStateWithLifecycle()
+            val backendStatus by backend.status.collectAsStateWithLifecycle()
+            LaunchedEffect(internet) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    kotlinx.coroutines.coroutineScope {
+                        launch {
+                            while (backend.http.configured) {
+                                backend.checkHealth()
+                                delay(60_000)
+                            }
+                        }
+                        launch {
+                            backend.hazards.poll(reconnected = internet == InternetStatus.ONLINE)
+                            while (backend.http.configured) {
+                                delay(60_000)
+                                backend.hazards.poll()
+                            }
+                        }
+                    }
+                }
+            }
             LaunchedEffect(gps.status) {
                 if (gps.status == GpsStatus.PERMISSION_CHANGED) refreshLocationAccess()
             }
@@ -80,6 +106,10 @@ class MainActivity : ComponentActivity() {
                 gps = gps,
                 trip = trip,
                 warnings = warnings,
+                backendStatus = backendStatus,
+                account = backend.account,
+                reports = backend.reports,
+                hazards = backend.hazards,
                 debugDemoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
                 tripNotificationsVisible = tripNotificationsVisible,
                 startTrip = ::startTrip,

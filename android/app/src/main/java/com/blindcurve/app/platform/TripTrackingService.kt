@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.pm.ServiceInfo
 import android.location.LocationManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -20,9 +21,16 @@ import com.blindcurve.app.MainActivity
 import com.blindcurve.app.R
 import com.blindcurve.app.domain.GpsStatus
 import com.blindcurve.app.domain.LocationAccess
+import com.blindcurve.app.domain.LocationFix
+import com.blindcurve.app.domain.InternetStatus
 import com.blindcurve.app.domain.TripEndReason
 import com.blindcurve.app.domain.TripStatus
 import com.blindcurve.app.domain.bend.WarningSession
+import com.blindcurve.app.domain.bend.HazardBundle
+import com.blindcurve.app.remote.AdmittedRegion
+import com.blindcurve.app.remote.BackendRuntime
+import com.blindcurve.app.remote.RegionScope
+import com.blindcurve.app.remote.contents
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +40,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class TripTrackingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -39,6 +48,7 @@ class TripTrackingService : Service() {
     private var owner: String? = null
     private var tracking: Job? = null
     private var warningWatchdog: Job? = null
+    private var hazardPolling: Job? = null
     private var warnings: WarningSession? = null
     private var promoted = false
 
@@ -98,9 +108,9 @@ class TripTrackingService : Service() {
             return START_NOT_STICKY
         }
 
-        val hazardData = BendHazardRepository(applicationContext).forTrip()
+        val hazardSync = BackendRuntime.get(applicationContext).hazards
         val warningSession = WarningSession(
-            hazardData, hazardData?.let { OfflineAdvisoryAudio(applicationContext) },
+            null, null,
             SystemClock::elapsedRealtimeNanos, TripRuntime.warnings,
         ) {
             val trip = session.state.value
@@ -109,19 +119,35 @@ class TripTrackingService : Service() {
                 manager?.let(LocationManagerCompat::isLocationEnabled) == true
         }
         warnings = warningSession
-        if (hazardData != null) {
-            warningWatchdog = scope.launch {
-                while (true) {
-                    warningSession.tick()
-                    delay(100)
+        val input = TripWarningInput(warningSession, { OfflineAdvisoryAudio(applicationContext) }, hazardSync::eligible)
+        warningWatchdog = scope.launch {
+            launch {
+                input.bundled = withContext(Dispatchers.IO) { BendHazardRepository(applicationContext).forTrip() }
+                input.update()
+            }
+            launch { hazardSync.updates.collect { input.update() } }
+            while (true) {
+                hazardSync.expire(SystemClock.elapsedRealtimeNanos())
+                input.update()
+                warningSession.tick()
+                delay(100)
+            }
+        }
+        hazardPolling = scope.launch {
+            launch {
+                getSystemService(ConnectivityManager::class.java)?.internetStatus()?.collect {
+                    if (it == InternetStatus.ONLINE) hazardSync.poll(reconnected = true)
                 }
+            }
+            while (true) {
+                hazardSync.poll()
+                delay(60_000)
             }
         }
         tracking = scope.launch {
             try {
                 val tracker = TripRuntime.tracker(applicationContext)
-                if (hazardData == null) session.track(id, access, tracker)
-                else session.track(id, access, tracker, intervalMillis = 200, onWarningFix = warningSession::observe)
+                session.track(id, access, tracker, intervalMillis = 200, onWarningFix = input::observe)
                 session.requestStop(id, TripEndReason.TRACKING_FAILED)
             } catch (error: CancellationException) {
                 throw error
@@ -170,6 +196,7 @@ class TripTrackingService : Service() {
 
     private fun stopWarnings() {
         warningWatchdog?.cancel()
+        hazardPolling?.cancel()
         warnings?.close()
         warnings = null
     }
@@ -220,4 +247,46 @@ class TripTrackingService : Service() {
                 .setData(Uri.fromParts("blindcurve-trip", id, null))
                 .putExtra(SESSION_ID, id)
     }
+}
+
+private class TripWarningInput(
+    private val warnings: WarningSession,
+    private val audio: () -> OfflineAdvisoryAudio,
+    private val eligible: (Long) -> AdmittedRegion?,
+) {
+    var bundled: HazardBundle? = null
+    private var active: AdmittedRegion? = null
+    private var local: HazardBundle? = null
+    private var remoteManaged = false
+
+    fun update() {
+        val next = eligible(SystemClock.elapsedRealtimeNanos())?.takeIf { it.snapshot.includesVerifiedMatchingContext }
+        if (next != null) remoteManaged = true
+        val fallback = bundled.takeUnless { remoteManaged }
+        if (next === active && fallback === local) return
+        val contents = next?.contents()
+        val contentsChanged = active?.contents() != contents || local !== fallback
+        val old = active?.contents()
+        val unchangedZones = if (old != null && contents != null && old.owner == contents.owner && old.scope == contents.scope) {
+            old.revisions.filter { (id, revision) -> contents.revisions[id] == revision }.keys
+        } else emptySet()
+        active = next
+        local = fallback
+        warnings.useDataset(next?.snapshot?.bundle ?: fallback, next?.deadlineNanos, contentsChanged, {
+            contents == null || eligible(SystemClock.elapsedRealtimeNanos())?.contents() == contents
+        }, audio, unchangedZones)
+    }
+
+    fun observe(fix: LocationFix?) {
+        update()
+        val region = active?.snapshot?.scope
+        warnings.observe(fix?.takeIf { region == null || region.contains(it) })
+    }
+}
+
+private fun RegionScope.contains(fix: LocationFix): Boolean {
+    val points = floatArrayOf(0f)
+    android.location.Location.distanceBetween(latitude, longitude, fix.position.latitude, fix.position.longitude, points)
+    val accuracy = fix.horizontalAccuracyMeters ?: return false
+    return points[0] + accuracy <= radiusMeters
 }

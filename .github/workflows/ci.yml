@@ -1,0 +1,69 @@
+name: Continuous integration
+
+'on':
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Run Maven unit and isolated PostGIS integration tests
+        shell: pwsh
+        run: ./scripts/test-backend.ps1 -Mode Verify
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Android SDK platform and build tools
+        shell: bash
+        run: sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-37.0' 'build-tools;36.0.0'
+      - name: Build debug APK, run JVM tests and lint
+        shell: pwsh
+        run: ./scripts/test-android.ps1
+      - name: Run Android instrumentation on an isolated emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          sdkmanager --sdk_root="$ANDROID_HOME" 'system-images;android-35;google_apis;x86_64'
+          printf 'no\n' | avdmanager create avd --name blindcurve-ci --package 'system-images;android-35;google_apis;x86_64'
+          emulator -avd blindcurve-ci -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          pwsh -NoProfile -File ./scripts/test-android-device.ps1 -RequireDevice
+
+  simulation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: simulation/requirements.txt
+      - run: python -m pip install -r simulation/requirements.txt
+      - name: Run simulation tests
+        shell: pwsh
+        run: ./scripts/test-python.ps1

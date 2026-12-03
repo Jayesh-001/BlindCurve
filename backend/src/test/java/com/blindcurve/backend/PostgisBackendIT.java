@@ -33,6 +33,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import com.blindcurve.backend.hazard.persistence.RoadGeometryCandidates;
@@ -251,7 +252,10 @@ class PostgisBackendIT {
     @Test
     void authenticationAndRuntimePrivilegeBoundaries() throws Exception {
         String email = freshEmail();
-        assertThat(register(email).statusCode()).isEqualTo(201);
+        var registered = json(register(email), 201);
+        assertThat(registered.path("role").asString()).isEqualTo("USER");
+        assertThat(registered.path("email").asString()).isEqualTo(email);
+        assertThat(get("/api/v1/users/me").statusCode()).isEqualTo(401);
         assertThat(register(email.toUpperCase(java.util.Locale.ROOT)).statusCode()).isEqualTo(409);
         assertThat(migrator.queryForObject("SELECT password_hash FROM blindcurve.accounts WHERE email = ?",
                 String.class, email)).startsWith("$2a$12$").doesNotContain(TEST_PASSWORD);
@@ -259,9 +263,11 @@ class PostgisBackendIT {
                 .isInstanceOf(DataAccessException.class);
         assertThat(post("/auth/login", null, Map.of("email", email, "password", "wrong")).statusCode()).isEqualTo(401);
         String access = access(email);
-        var profile = send("GET", "/api/v1/users/me", access, null);
-        assertThat(profile.statusCode()).isEqualTo(200);
-        assertThat(profile.body()).contains(email, "USER").doesNotContain("hash", TEST_PASSWORD);
+        var profile = json(send("GET", "/api/v1/users/me", access, null), 200);
+        assertThat(profile).isEqualTo(registered);
+        assertThat(profile.size()).isEqualTo(4);
+        assertThat(profile.path("id").asString()).isNotBlank();
+        assertThat(profile.path("displayName").asString()).isEqualTo("Synthetic account");
         assertThat(send("GET", "/api/v1/users/me", "invalid.jwt.value", null).statusCode()).isEqualTo(401);
         assertThat(send("GET", "/actuator/env", access, null).statusCode()).isEqualTo(403);
         assertThat(send("GET", "/api/v1/moderation/reports", access, null).statusCode()).isEqualTo(403);
@@ -286,11 +292,26 @@ class PostgisBackendIT {
             assertThat(fresh).isNotEqualTo(old);
             assertThat(post("/auth/refresh", null, Map.of("refreshToken", fresh)).statusCode()).isEqualTo(401);
         }
-        var session = login(email);
-        String token = field(session, "refreshToken");
-        assertThat(post("/auth/logout", null, Map.of("refreshToken", token)).statusCode()).isEqualTo(204);
-        assertThat(post("/auth/refresh", null, Map.of("refreshToken", token)).statusCode()).isEqualTo(401);
-        assertThat(send("GET", "/api/v1/users/me", field(session, "accessToken"), null).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void rotatedSessionAccessWorksUntilLogout() throws Exception {
+        String email = freshEmail();
+        var registered = json(register(email), 201);
+        var login = json(login(email), 200);
+        String firstRefresh = login.path("refreshToken").asString();
+        var rotated = json(post("/auth/refresh", null, Map.of("refreshToken", firstRefresh)), 200);
+        String access = rotated.path("accessToken").asString();
+        String refresh = rotated.path("refreshToken").asString();
+        assertThat(refresh).isNotBlank().isNotEqualTo(firstRefresh);
+        assertThat(access).isNotBlank().isNotEqualTo(login.path("accessToken").asString());
+        assertThat(json(send("GET", "/api/v1/users/me", access, null), 200)).isEqualTo(registered);
+
+        var credentials = Map.of("refreshToken", refresh);
+        assertThat(post("/auth/logout", null, credentials).statusCode()).isEqualTo(204);
+        assertThat(post("/auth/logout", null, credentials).statusCode()).isEqualTo(204);
+        assertThat(post("/auth/refresh", null, credentials).statusCode()).isEqualTo(401);
+        assertThat(send("GET", "/api/v1/users/me", access, null).statusCode()).isEqualTo(401);
     }
 
     @Test
@@ -298,13 +319,32 @@ class PostgisBackendIT {
         String owner = newUser("USER");
         String other = newUser("USER");
         var report = reportInput(0.01);
-        assertThat(concurrent(() -> post("/hazard-reports", owner, report))).containsExactlyInAnyOrder(200, 201);
-        String id = field(post("/hazard-reports", owner, report), "id");
-        assertThat(send("GET", "/api/v1/hazard-reports/" + id, other, null).statusCode()).isEqualTo(404);
-        assertThat(send("GET", "/api/v1/hazard-reports/me", owner, null).body()).contains(id);
-        assertThat(send("GET", "/api/v1/hazard-reports/me", other, null).body()).isEqualTo("[]");
+        assertThat(post("/hazard-reports", null, report).statusCode()).isEqualTo(401);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var replies = executor.invokeAll(List.<Callable<HttpResponse<String>>>of(
+                    () -> post("/hazard-reports", owner, report), () -> post("/hazard-reports", owner, report)));
+            var first = replies.getFirst().get();
+            var second = replies.getLast().get();
+            assertThat(List.of(first.statusCode(), second.statusCode())).containsExactlyInAnyOrder(200, 201);
+            assertThat(JSON.readTree(first.body())).isEqualTo(JSON.readTree(second.body()));
+        }
+        var original = json(post("/hazard-reports", owner, report), 200);
+        String id = original.path("id").asString();
+        assertThat(id).isNotBlank();
+        assertThat(original.path("status").asString()).isEqualTo("PENDING");
+        assertThat(original.path("clientReportId").asString()).isEqualTo(report.get("clientReportId").toString());
+        String detailPath = "/api/v1/hazard-reports/" + id;
+        assertThat(json(send("GET", detailPath, owner, null), 200)).isEqualTo(original);
+        assertThat(send("GET", detailPath, other, null).statusCode()).isEqualTo(404);
+        String listPath = "/api/v1/hazard-reports/me?limit=20&offset=0";
+        var owned = json(send("GET", listPath, owner, null), 200);
+        assertThat(owned.isArray()).isTrue();
+        assertThat(owned.size()).isEqualTo(1);
+        assertThat(owned.path(0)).isEqualTo(original);
+        assertThat(json(send("GET", listPath, other, null), 200)).isEqualTo(JSON.createArrayNode());
         report.put("description", "Changed retry");
         assertThat(post("/hazard-reports", owner, report).statusCode()).isEqualTo(409);
+        assertThat(json(send("GET", detailPath, owner, null), 200)).isEqualTo(original);
         for (var invalid : Map.<String, Object>of("latitude", 91, "horizontalAccuracyMeters", -1,
                 "observedAt", "2000-01-01T00:00:00Z", "hazardType", "UNSUPPORTED").entrySet()) {
             var bad = reportInput(0.01);
@@ -321,47 +361,174 @@ class PostgisBackendIT {
         String id = field(post("/hazard-reports", user, reportInput(0.01)), "id");
         String near = field(post("/hazard-reports", user, reportInput(0.0101)), "id");
         String far = field(post("/hazard-reports", user, reportInput(0.02)), "id");
-        var candidates = send("GET", "/api/v1/moderation/reports/" + id + "/candidates", moderator, null);
+        String moderationPath = "/api/v1/moderation/reports";
+        String inspectPath = moderationPath + "/" + id;
+        String pendingPath = moderationPath + "?status=PENDING&limit=20";
+        assertThat(send("GET", inspectPath, user, null).statusCode()).isEqualTo(403);
+        var pending = send("GET", pendingPath, moderator, null);
+        assertThat(pending.statusCode()).isEqualTo(200);
+        assertThat(pending.body()).contains(id);
+        var inspected = json(send("GET", inspectPath, moderator, null), 200);
+        assertThat(inspected.path("id").asString()).isEqualTo(id);
+        assertThat(inspected.path("status").asString()).isEqualTo("PENDING");
+        var candidates = send("GET", inspectPath + "/candidates?radiusMeters=50", moderator, null);
         assertThat(candidates.statusCode()).isEqualTo(200);
         assertThat(candidates.body()).contains(near).doesNotContain(far, "email", "description");
-        assertThat(send("GET", "/api/v1/moderation/reports/" + id + "/candidates?radiusMeters=501",
-                moderator, null).statusCode()).isEqualTo(400);
+        assertThat(send("GET", inspectPath + "/candidates?radiusMeters=501", moderator, null).statusCode())
+                .isEqualTo(400);
         String decisions = "/moderation/reports/" + id + "/decisions";
         var enter = Map.of("status", "UNDER_REVIEW", "revision", 0, "reason", "Synthetic test review");
         assertThat(post(decisions, user, enter).statusCode()).isEqualTo(403);
         assertThat(post(decisions, moderator, Map.of("status", "REVIEWED", "revision", 0, "reason", "Test"))
                 .statusCode()).isEqualTo(409);
         assertThat(concurrent(() -> post(decisions, moderator, enter))).containsExactlyInAnyOrder(200, 409);
-        assertThat(post(decisions, moderator, Map.of("status", "REVIEWED", "revision", 1, "reason", "Test"))
-                .statusCode()).isEqualTo(200);
+        var reviewed = json(post(decisions, moderator,
+                Map.of("status", "REVIEWED", "revision", 1, "reason", "Synthetic test complete")), 200);
+        assertThat(reviewed.path("status").asString()).isEqualTo("REVIEWED");
+        assertThat(reviewed.path("revision").asInt()).isEqualTo(2);
+        assertThat(json(send("GET", inspectPath, moderator, null), 200)).isEqualTo(reviewed);
+        pending = send("GET", pendingPath, moderator, null);
+        assertThat(pending.statusCode()).isEqualTo(200);
+        assertThat(pending.body()).doesNotContain(id);
         assertThatThrownBy(() -> runtime.update("""
                 UPDATE blindcurve.submitted_reports SET review_feedback = 'Bypass' WHERE id = ?
                 """, UUID.fromString(id))).isInstanceOf(DataAccessException.class);
         // Keep this imported draft outside the origin-based candidate test's search radii.
         double draftLongitude = 1.0;
-        var geometry = Map.of("routeKey", "phase3b-test", "segmentKey", "synthetic", "version", 1,
-                "sourceKind", "SYNTHETIC_TEST", "sourceReference", "Test only", "licenseReference", "Test only",
-                "evidenceReference", "Test only", "mapErrorMeters", 2,
-                "vertices", List.of(Map.of("latitude", 0, "longitude", draftLongitude),
-                        Map.of("latitude", 0, "longitude", draftLongitude + 0.001)));
+        var geometry = geometryInput("SYNTHETIC_TEST", draftLongitude);
         assertThat(post("/admin/road-geometries", moderator, geometry).statusCode()).isEqualTo(403);
-        var imported = post("/admin/road-geometries", admin, geometry);
-        assertThat(imported.statusCode()).isEqualTo(201);
-        String geometryId = field(imported, "id");
+        var imported = json(post("/admin/road-geometries", admin, geometry), 201);
+        String geometryId = imported.path("id").asString();
+        assertThat(imported.path("status").asString()).isEqualTo("DRAFT");
         assertThatThrownBy(() -> migrator.update("""
                 UPDATE blindcurve.road_evidence SET approved_at=now(), valid_until=now()+interval '1 day' WHERE geometry_id=?
                 """, UUID.fromString(geometryId))).isInstanceOf(DataAccessException.class);
-        assertThat(post("/admin/hazards", admin, Map.of("reportId", id, "geometryId", geometryId,
-                "hazardId", UUID.randomUUID(), "expectedRevision", 0, "evidenceId", UUID.randomUUID(),
-                "entryMeters", 1, "exitMeters", 10, "directions", List.of(-1, 1),
-                "validUntil", Instant.now().plusSeconds(600).toString())).statusCode()).isEqualTo(409);
+        assertThat(get("/api/v1/hazard-datasets/current").statusCode()).isEqualTo(401);
+        long version = currentDatasetVersion(user);
+        UUID hazardId = UUID.randomUUID();
+        var publication = publicationInput(geometryId, UUID.randomUUID(), hazardId);
+        publication.put("reportId", id);
+        assertThat(post("/admin/hazards", moderator, publication).statusCode()).isEqualTo(403);
+        assertThat(post("/admin/hazards", admin, publication).statusCode()).isEqualTo(409);
+        assertThat(currentDatasetVersion(user)).isEqualTo(version);
+        assertThat(send("GET", "/api/v1/road-geometries/" + geometryId, user, null).statusCode()).isEqualTo(404);
+        assertThat(send("GET", "/api/v1/hazards/" + hazardId, user, null).statusCode()).isEqualTo(404);
         String draftRegion = "/api/v1/hazards?latitude=0&longitude=" + draftLongitude + "&radiusMeters=500";
-        var snapshot = send("GET", draftRegion + "&version=0", user, null);
-        assertThat(snapshot.statusCode()).isEqualTo(200);
-        assertThat(snapshot.body()).contains("UNKNOWN", "\"hazards\":[]").doesNotContain("reviewFeedback");
-        assertThat(send("GET", draftRegion + "&version=1", user, null).statusCode()).isEqualTo(409);
-        assertThat(send("GET", "/api/v1/hazard-datasets/changes?afterVersion=0", user, null).body())
-                .contains("\"refreshRequired\":false", "\"invalidations\":[]");
+        var snapshot = json(send("GET", draftRegion, user, null), 200);
+        assertThat(snapshot.path("dataset").path("coverage").asString()).isEqualTo("UNKNOWN");
+        assertThat(snapshot.path("dataset").path("version").asLong()).isEqualTo(version);
+        assertThat(snapshot.path("hazards")).isEqualTo(JSON.createArrayNode());
+        assertThat(snapshot.path("roads")).isEqualTo(JSON.createArrayNode());
+        assertThat(send("GET", draftRegion + "&version=" + (version + 1), user, null).statusCode()).isEqualTo(409);
+        var changes = datasetChanges(user, version);
+        assertThat(changes.path("version").asLong()).isEqualTo(version);
+        assertThat(changes.path("refreshRequired").asBoolean()).isFalse();
+        assertThat(changes.path("invalidations")).isEqualTo(JSON.createArrayNode());
+        assertThat(send("GET", "/api/v1/hazard-datasets/changes?afterVersion=" + (version + 1), user, null)
+                .statusCode()).isEqualTo(409);
+    }
+
+    @Test
+    void publishesAndWithdrawsWithDisposableApprovalFixture() throws Exception {
+        String user = newUser("USER");
+        String admin = newUser("ADMIN");
+        double longitude = 45.0;
+        var draft = json(post("/admin/road-geometries", admin, geometryInput("INDEPENDENT", longitude)), 201);
+        String geometryId = draft.path("id").asString();
+        UUID evidenceId = UUID.randomUUID();
+        UUID hazardId = UUID.randomUUID();
+        var input = publicationInput(geometryId, evidenceId, hazardId);
+        long baseline = currentDatasetVersion(user);
+
+        assertThat(post("/admin/hazards", admin, input).statusCode()).isEqualTo(409);
+        assertThat(currentDatasetVersion(user)).isEqualTo(baseline);
+        provisionApprovalFixture(UUID.fromString(geometryId), evidenceId);
+
+        var published = json(post("/admin/hazards", admin, input), 201);
+        long revision = published.path("datasetVersion").asLong();
+        assertThat(revision).isEqualTo(baseline + 1);
+        assertThat(published.path("hazardId").asString()).isEqualTo(hazardId.toString());
+        assertThat(currentDatasetVersion(user)).isEqualTo(revision);
+        assertThat(datasetChanges(user, baseline).path("refreshRequired").asBoolean()).isTrue();
+        String hazardPath = "/api/v1/hazards/" + hazardId;
+        String roadPath = "/api/v1/road-geometries/" + geometryId;
+        String regionPath = "/api/v1/hazards?latitude=0&longitude=" + longitude + "&radiusMeters=500";
+        var hazard = json(send("GET", hazardPath, user, null), 200);
+        assertThat(hazard.path("id").asString()).isEqualTo(hazardId.toString());
+        assertThat(hazard.path("geometryId").asString()).isEqualTo(geometryId);
+        assertThat(hazard.path("revision").asLong()).isEqualTo(revision);
+        var road = json(send("GET", roadPath, user, null), 200);
+        assertThat(road.path("id").asString()).isEqualTo(geometryId);
+        assertThat(road.path("geometrySha256").asString()).matches("[0-9a-f]{64}");
+        var snapshot = json(send("GET", regionPath + "&version=" + revision, user, null), 200);
+        assertThat(snapshot.path("hazards")).isEqualTo(JSON.createArrayNode().add(hazard));
+        assertThat(snapshot.path("roads")).isEqualTo(JSON.createArrayNode().add(road));
+        assertThat(snapshot.toString()).doesNotContain("Disposable test fixture");
+
+        String withdrawalPath = "/admin/hazards/" + hazardId + "/withdraw";
+        var withdrawal = Map.of("expectedRevision", revision, "reason", "End disposable fixture publication");
+        assertThat(post(withdrawalPath, user, withdrawal).statusCode()).isEqualTo(403);
+        assertThat(post(withdrawalPath, admin,
+                Map.of("expectedRevision", revision + 1, "reason", "Stale fixture request")).statusCode()).isEqualTo(409);
+        assertThat(currentDatasetVersion(user)).isEqualTo(revision);
+        long withdrawnVersion = json(post(withdrawalPath, admin, withdrawal), 200).path("datasetVersion").asLong();
+        assertThat(withdrawnVersion).isEqualTo(revision + 1);
+        assertThat(send("GET", hazardPath, user, null).statusCode()).isEqualTo(404);
+        assertThat(send("GET", roadPath, user, null).statusCode()).isEqualTo(404);
+        assertThat(send("GET", regionPath + "&version=" + revision, user, null).statusCode()).isEqualTo(409);
+        var refreshed = json(send("GET", regionPath + "&version=" + withdrawnVersion, user, null), 200);
+        assertThat(refreshed.path("hazards")).isEqualTo(JSON.createArrayNode());
+        assertThat(refreshed.path("roads")).isEqualTo(JSON.createArrayNode());
+
+        var invalidations = datasetChanges(user, revision);
+        assertThat(invalidations.path("version").asLong()).isEqualTo(withdrawnVersion);
+        assertThat(invalidations.path("refreshRequired").asBoolean()).isTrue();
+        assertThat(invalidations.path("invalidationsTruncated").asBoolean()).isFalse();
+        var entries = invalidations.path("invalidations");
+        assertThat(entries.isArray()).isTrue();
+        assertThat(entries.size()).isEqualTo(1);
+        assertThat(entries.path(0).path("hazardId").asString()).isEqualTo(hazardId.toString());
+        assertThat(entries.path(0).path("revision").asLong()).isEqualTo(withdrawnVersion);
+        assertThat(datasetChanges(user, withdrawnVersion).path("invalidations")).isEqualTo(JSON.createArrayNode());
+    }
+
+    private void provisionApprovalFixture(UUID geometryId, UUID evidenceId) {
+        // Model the approval seam using invented inputs in this class's disposable database only.
+        assertThat(migrator.update("""
+                UPDATE blindcurve.road_evidence SET approved_at=now(), valid_until=now()+interval '1 day'
+                WHERE geometry_id = ?
+                """, geometryId)).isEqualTo(1);
+        assertThat(migrator.update("""
+                INSERT INTO blindcurve.approved_hazard_evidence
+                    (id, geometry_id, geometry_sha256, entry_m, exit_m, directions, private_reference, valid_until)
+                SELECT ?, id, geometry_sha256, 90, 190, ARRAY[-1,1], 'Disposable test fixture', now()+interval '1 day'
+                FROM blindcurve.road_geometry_versions WHERE id = ?
+                """, evidenceId, geometryId)).isEqualTo(1);
+    }
+
+    private long currentDatasetVersion(String access) throws Exception {
+        var dataset = json(send("GET", "/api/v1/hazard-datasets/current", access, null), 200);
+        assertThat(dataset.path("coverage").asString()).isEqualTo("UNKNOWN");
+        assertThat(dataset.path("version").isIntegralNumber()).isTrue();
+        return dataset.path("version").asLong();
+    }
+
+    private JsonNode datasetChanges(String access, long afterVersion) throws Exception {
+        return json(send("GET", "/api/v1/hazard-datasets/changes?afterVersion=" + afterVersion, access, null), 200);
+    }
+
+    private static Map<String, Object> geometryInput(String sourceKind, double longitude) {
+        return Map.of("routeKey", "fixture-" + UUID.randomUUID(), "segmentKey", "fixture", "version", 1,
+                "sourceKind", sourceKind, "sourceReference", "Disposable test fixture",
+                "licenseReference", "Disposable test fixture", "evidenceReference", "Disposable test fixture",
+                "mapErrorMeters", 2, "vertices", List.of(Map.of("latitude", 0, "longitude", longitude),
+                        Map.of("latitude", 0, "longitude", longitude + 0.003)));
+    }
+
+    private static Map<String, Object> publicationInput(String geometryId, UUID evidenceId, UUID hazardId) {
+        return new java.util.HashMap<>(Map.of("geometryId", geometryId, "evidenceId", evidenceId,
+                "hazardId", hazardId, "expectedRevision", 0, "entryMeters", 90, "exitMeters", 190,
+                "directions", List.of(-1, 1), "validUntil", Instant.now().plusSeconds(600).toString()));
     }
 
     private static Map<String, Object> reportInput(double longitude) {
@@ -404,6 +571,12 @@ class PostgisBackendIT {
 
     private static String field(HttpResponse<String> response, String name) {
         return JSON.readTree(response.body()).path(name).asString();
+    }
+
+    private static JsonNode json(HttpResponse<String> response, int expectedStatus) {
+        assertThat(response.statusCode()).as("%s %s", response.request().method(), response.uri().getPath())
+                .isEqualTo(expectedStatus);
+        return JSON.readTree(response.body());
     }
 
     private HttpResponse<String> post(String path, String access, Map<String, ?> body) throws Exception {
