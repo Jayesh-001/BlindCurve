@@ -95,20 +95,66 @@ jobs:
           if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           fi
-          emulator -accel-check
+          avdmanager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          emulator="$ANDROID_HOME/emulator/emulator"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$emulator" -accel-check
 
-          printf 'no\n' | avdmanager create avd --name blindcurve-ci --package 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd_name=blindcurve-ci
+          avd_dir="$ANDROID_AVD_HOME/$avd_name.avd"
           serial=emulator-5554
           log="$RUNNER_TEMP/emulator.log"
-          emulator -avd blindcurve-ci -port 5554 -accel on -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader > "$log" 2>&1 &
+          emulator_pid=''
           cleanup() {
-            result=$?
-            adb -s "$serial" emu kill >/dev/null 2>&1 || true
-            if (( result != 0 )); then tail -n 100 "$log"; fi
+            local result=$?
+            if (( result != 0 )); then
+              printf 'AVD registry: %s\n' "$ANDROID_AVD_HOME"
+              ls -la "$ANDROID_AVD_HOME" || true
+              if [[ -f "$log" ]]; then
+                tail -n 100 "$log"
+                timeout 5s "$adb" devices -l || true
+              fi
+            fi
+            if [[ -n "$emulator_pid" ]] && kill -0 "$emulator_pid" 2>/dev/null; then
+              timeout 5s "$adb" -s "$serial" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
+            fi
           }
           trap cleanup EXIT
-          timeout 180 adb -s "$serial" wait-for-device
-          timeout 180 bash -c 'until [[ $(adb -s "$1" shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done' _ "$serial"
+
+          timeout 60s "$avdmanager" create avd -n "$avd_name" \
+            -k 'system-images;android-35;google_apis;x86_64' -p "$avd_dir" <<< 'no'
+          available_avds=$(timeout 30s "$emulator" -list-avds)
+          printf 'Emulator AVDs:\n%s\n' "$available_avds"
+          if [[ ! -s "$ANDROID_AVD_HOME/$avd_name.ini" || ! -s "$avd_dir/config.ini" ]] ||
+            ! grep -Fxq "$avd_name" <<< "$available_avds"; then
+            echo "::error::AVD '$avd_name' was not registered in $ANDROID_AVD_HOME."
+            exit 1
+          fi
+
+          "$emulator" -avd "$avd_name" -port 5554 -accel on -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader > "$log" 2>&1 &
+          emulator_pid=$!
+          deadline=$((SECONDS + 180))
+          while true; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              emulator_status=0
+              wait "$emulator_pid" || emulator_status=$?
+              echo "::error::Emulator exited before boot completed (exit $emulator_status)."
+              exit 1
+            fi
+            if (( SECONDS >= deadline )); then
+              echo '::error::Android emulator did not complete boot within 180 seconds.'
+              exit 124
+            fi
+            if boot=$(timeout 5s "$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null) &&
+              [[ "${boot//$'\r'/}" == 1 ]]; then
+              break
+            fi
+            sleep 2
+          done
           pwsh -NoProfile -File ./scripts/test-android-device.ps1 -DeviceSerial "$serial" -RequireDevice
 
   simulation:

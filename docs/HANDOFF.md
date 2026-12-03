@@ -96,12 +96,13 @@ From `D:\BlindCurve\android`, use the configured Android Studio JDK and run:
 - The [independent review](designs/phase-3c-postimplementation.md) identifies the remaining matching coverage requirement. Downloads are stored and validated, and the live trip uses signed offline data or other independently eligible inputs. The current wire feed stays outside live matching. Real-road validation and safety acceptance remain open.
 - The operator reported that the hosted backend and simulation jobs passed for `490ab8e`. The Android job stopped at SDK installation with `sdkmanager: command not found` and exit 127. Its APK build, real OkHttp and other JVM tests, generated Room output, lint and instrumentation remain pending.
 - Run `47038481462` passed the backend and simulation jobs, Android SDK installation, and Gradle 9.4.1 startup per the operator. Android project configuration failed because legacy KSP registered generated sources through `kotlin.sourceSets` under built-in Kotlin. The repository contains no explicit source-set registrations. The root build now pins KSP `2.3.6`. Built-in Kotlin, Room schema generation, Java 25, the SDK and Gradle pins, and all CI checks are preserved. See [upstream source registration fix](https://github.com/google/ksp/pull/2725) and [KSP 2.3.6 release](https://github.com/google/ksp/releases/tag/2.3.6).
-- The local Android test script stopped at the Gradle wrapper distribution lock with `Access is denied`. The next action is to execute the existing workflow with the KSP correction and verify `:app` configuration, KSP-generated `ReportDatabase_Impl` and `HazardCacheDatabase_Impl`, the APK, JVM tests, lint and required emulator instrumentation. The OnePlus checklist remains reserved for hardware-specific evidence.
+- The operator reported that workflow #3 passed backend and simulation, Android SDK setup, the APK build, JVM tests and lint. KVM was available. The emulator could not resolve `blindcurve-ci` because its `.ini` registration was missing from the lookup path. The subsequent device wait timed out with exit 124, and instrumentation did not run.
+- The workflow now uses one job-local AVD registry, an explicit AVD data path and consistent SDK tools. It verifies the AVD registration with `emulator -list-avds` before startup and reports early process exit, boot timeout and relevant logs. The next action is to verify the hosted emulator boot and nonempty instrumentation result. The OnePlus checklist remains reserved for hardware-specific evidence.
 
 ## Phase 4A authorization boundary
 
 - Secure MQTT 5 over TLS is conditionally authorized once the outstanding Phase 3C software checks pass. The Phase 4A implementation and review have not started. Preserve D18 and the offline path throughout. Keep hardware and real-road acceptance separate. Phase 4B requires separate explicit approval.
-- Suggested GitHub Desktop commit summary for this checkpoint: `build(android): upgrade KSP for built-in Kotlin`.
+- Suggested GitHub Desktop commit summary for this checkpoint: `ci(android): fix AVD registration and emulator boot checks`.
 
 ## Remaining limitations and evidence gates
 
