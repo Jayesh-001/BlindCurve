@@ -4,5 +4,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 simulation/output/
+/test-logs/
 /.idea/caches/
 /.idea/deviceManager.xml

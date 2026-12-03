@@ -7,7 +7,8 @@ param(
     [string]$DeviceSerial,
     [string]$MavenRepository,
     [switch]$MavenOffline,
-    [switch]$RequireDevice
+    [switch]$RequireDevice,
+    [switch]$EnvironmentAndPythonOnly
 )
 
 $scripts = Join-Path $PSScriptRoot 'scripts'
@@ -27,18 +28,35 @@ $checks = [ordered]@{
     }
 }
 
-$results = [ordered]@{}
-foreach ($check in $checks.GetEnumerator()) {
-    Write-Host "`n=== $($check.Key) ==="
-    & $check.Value
-    $results[$check.Key] = switch ($LASTEXITCODE) {
-        0 { 'PASS' }
-        2 { 'SKIPPED' }
-        default { 'FAIL' }
+if ($EnvironmentAndPythonOnly) {
+    $checks = [ordered]@{
+        'Environment' = $checks['Environment']
+        'Python simulation' = $checks['Python simulation']
     }
 }
 
-Write-Host "`n=== Test summary ==="
-foreach ($result in $results.GetEnumerator()) { Write-Host "$($result.Value) $($result.Key)" }
+$logDirectory = Join-Path $PSScriptRoot 'test-logs'
+New-Item -ItemType Directory -Path $logDirectory -Force -ErrorAction Stop | Out-Null
+$logPath = Join-Path $logDirectory ('regression-{0:yyyyMMdd-HHmmss-fff}.log' -f (Get-Date))
+Start-Transcript -LiteralPath $logPath -ErrorAction Stop | Out-Null
+$results = [ordered]@{}
+try {
+    Write-Host "Regression log: $logPath"
+    foreach ($check in $checks.GetEnumerator()) {
+        Write-Host "`n=== $($check.Key) ==="
+        # Render each stage's output before ending the transcript.
+        & $check.Value | Out-Host
+        $results[$check.Key] = switch ($LASTEXITCODE) {
+            0 { 'PASS' }
+            2 { 'SKIPPED' }
+            default { 'FAIL' }
+        }
+    }
+
+    Write-Host "`n=== Test summary ==="
+    foreach ($result in $results.GetEnumerator()) { Write-Host "$($result.Value) $($result.Key)" }
+} finally {
+    Stop-Transcript | Out-Null
+}
 if ($results.Values -contains 'FAIL') { exit 1 }
 exit 0

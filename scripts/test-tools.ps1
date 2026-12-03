@@ -104,12 +104,27 @@ function Resolve-TestPython {
     throw 'Python was not found. Install Python, activate a virtual environment, or specify -PythonPath.'
 }
 
+function Invoke-TestPython {
+    param([string]$Python, [string[]]$PythonArguments)
+
+    # Windows PowerShell treats redirected native stderr as a PowerShell error record.
+    # Keep diagnostics visible and let the interpreter's exit code determine success.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    & $Python @PythonArguments 2>&1 | ForEach-Object { $_.ToString() }
+}
+
 function Assert-TestPython {
     param([string]$Python)
 
-    & $Python -c 'import matplotlib; import pytest; import sys; print(f"Python {sys.version.split()[0]}, pytest {pytest.__version__}, Matplotlib {matplotlib.__version__}")'
-    if ($LASTEXITCODE -ne 0) {
+    Write-Host "Python interpreter: $Python"
+    Invoke-TestPython -Python $Python -PythonArguments @((Join-Path $TestRoot 'scripts/probe-python.py')) | Out-Host
+    $probeExit = $LASTEXITCODE
+    if ($probeExit -eq 2) {
         throw 'Install the simulation dependencies in the selected Python environment with python -m pip install -r simulation/requirements.txt.'
+    }
+    if ($probeExit -ne 0) {
+        throw "Python dependency probe failed with exit code $probeExit. See the interpreter error above."
     }
 }
 

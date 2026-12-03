@@ -24,9 +24,15 @@ class ReportPersistenceTest {
         val row = LocalReport("owner-a", id, 1796256000000, payload)
         fun open() = Room.databaseBuilder(context, ReportDatabase::class.java, name).build()
         try {
-            open().use { database -> assertNotEquals(-1L, database.reports().insert(row)) }
-            open().use { database ->
-                val dao = database.reports()
+            val database = open()
+            try {
+                assertNotEquals(-1L, database.reports().insert(row))
+            } finally {
+                database.close()
+            }
+            val reopened = open()
+            try {
+                val dao = reopened.reports()
                 assertEquals(row, dao.pending("owner-a").single())
                 assertTrue(dao.observe("owner-b").first().isEmpty())
                 assertEquals(-1L, dao.insert(row.copy(body = "different")))
@@ -34,6 +40,8 @@ class ReportPersistenceTest {
                 assertNotEquals(-1L, dao.insert(row.copy(owner = "owner-b")))
                 assertEquals(1, dao.pending("owner-a").size)
                 assertEquals(1, dao.pending("owner-b").size)
+            } finally {
+                reopened.close()
             }
         } finally {
             context.deleteDatabase(name)

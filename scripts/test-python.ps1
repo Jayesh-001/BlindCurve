@@ -7,7 +7,8 @@ Push-Location $TestRoot
 try {
     $python = Resolve-TestPython -PythonPath $PythonPath
     Assert-TestPython -Python $python
-    & $python -m pytest
+    Write-Host "Simulation test directory: $(Get-Location)"
+    Invoke-TestPython -Python $python -PythonArguments @('-m', 'pytest')
     if ($LASTEXITCODE -ne 0) { throw "pytest failed with exit code $LASTEXITCODE." }
     Write-Host 'PASS Python simulation'
     exit 0

@@ -21,7 +21,8 @@ class HazardPersistenceTest {
             acceptedVersion = 1, payloadSha256 = snapshotDigest(original))
         fun open() = Room.databaseBuilder(context, HazardCacheDatabase::class.java, name).build()
         try {
-            open().use { database ->
+            val database = open()
+            try {
                 database.replace(row, original)
                 try {
                     database.withTransaction {
@@ -32,15 +33,20 @@ class HazardPersistenceTest {
                 } catch (_: IOException) {
                     // Opening the same database below verifies transaction rollback.
                 }
+            } finally {
+                database.close()
             }
-            open().use { database ->
-                assertEquals(row, database.cache().region())
-                assertEquals(original.decodeToString(), database.readPayload(row))
+            val reopened = open()
+            try {
+                assertEquals(row, reopened.cache().region())
+                assertEquals(original.decodeToString(), reopened.readPayload(row))
                 val invalidated = row.removeSnapshot().copy(versionFloor = 2)
-                database.replace(invalidated, null)
-                assertEquals(invalidated, database.cache().region())
-                assertNull(database.readPayload(invalidated))
-                assertTrue(database.cache().chunks().isEmpty())
+                reopened.replace(invalidated, null)
+                assertEquals(invalidated, reopened.cache().region())
+                assertNull(reopened.readPayload(invalidated))
+                assertTrue(reopened.cache().chunks().isEmpty())
+            } finally {
+                reopened.close()
             }
         } finally {
             context.deleteDatabase(name)

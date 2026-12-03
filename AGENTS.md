@@ -40,9 +40,10 @@ Reviewers return findings with severity, location, rationale and evidence. The E
 
 ## Testing workflow
 
-- Own verification end to end. For each meaningful milestone, implement, add or update targeted tests, execute checks, diagnose failures, correct defects, rerun affected checks, and record actual outcomes. Run compilation after source changes and lint after significant Android changes.
-- Assign independent execution, integration and coverage checks to `qa_engineer` where appropriate. Use the repository PowerShell scripts and `test-all.ps1` for repeatable regression. Use isolated Testcontainers for API tests and CI for checks that the local host blocks.
-- Request narrowly scoped host permission only when necessary and supported. Keep sandbox and security controls enabled. Keep credentials and the persistent development database outside automated tests.
-- Reserve manual checks for physical GPS accuracy, actual audible warnings, device-specific behavior and separately approved controlled field validation. Route routine API, terminal and build verification through automation. Ask the operator only when a material blocker requires intervention.
+- Codex owns implementation and automated test creation. Execute tests directly when permitted. For each meaningful milestone, inspect failures, correct root causes, rerun affected suites and record actual outcomes. Run compilation after source changes and lint after significant Android changes.
+- When permissions block execution, give the operator one consolidated command to run from normal Windows PowerShell. Use `test-all.ps1` and the repository scripts for repeatable regression. Inspect operator-generated logs and XML reports, resolve defects and rerun the affected suites on an available runner. Avoid repeatedly executing commands with a known permission blocker.
+- Retain the consolidated transcript from `test-logs/` with any XML reports needed to corroborate the result. Use `test-all.ps1 -EnvironmentAndPythonOnly` when those are the only outstanding stages.
+- Assign independent execution, integration and coverage checks to `qa_engineer` when appropriate. Use isolated Testcontainers for API tests and keep GitHub Actions as secondary independent verification. Keep sandbox controls enabled and keep credentials and the persistent development database outside automated tests.
+- Perform physical-device checks only at meaningful milestones. Reserve them for evidence such as GPS accuracy, audible warnings, device-specific behavior and separately approved controlled field validation.
 - Defer cosmetic and noncritical improvements when appropriate. Never defer known critical correctness, security, privacy or safety failures.
 - Record only tests actually run and their results. Do not fabricate successful tests or benchmarks, or repeat completed verification unnecessarily.
