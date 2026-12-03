@@ -33,14 +33,17 @@ public class AccountService {
     private final PasswordEncoder passwords;
     private final JwtEncoder jwt;
     private final Clock clock;
+    private final MqttBenchLeases mqttBenchLeases;
     private final SecureRandom random = new SecureRandom();
     private final String dummyHash;
 
-    AccountService(JdbcTemplate jdbc, PasswordEncoder passwords, JwtEncoder jwt, Clock clock) {
+    AccountService(JdbcTemplate jdbc, PasswordEncoder passwords, JwtEncoder jwt, Clock clock,
+            MqttBenchLeases mqttBenchLeases) {
         this.jdbc = jdbc;
         this.passwords = passwords;
         this.jwt = jwt;
         this.clock = clock;
+        this.mqttBenchLeases = mqttBenchLeases;
         this.dummyHash = passwords.encode(UUID.randomUUID().toString());
     }
 
@@ -96,11 +99,12 @@ public class AccountService {
     }
 
     @Transactional
-    public void logout(String raw) {
+    public boolean logout(String raw) {
         Family family = lockFamily(digest(raw));
-        if (family != null && !family.revoked()) {
-            revoke(family.id(), clock.instant());
+        if (family == null) {
+            return true;
         }
+        return family.revoked() ? mqttBenchLeases.revokeFamily(family.id()) : revoke(family.id(), clock.instant());
     }
 
     Profile me(UUID id) {
@@ -121,8 +125,10 @@ public class AccountService {
                 rs.getObject("revoked_at") != null), hash).stream().findFirst().orElse(null);
     }
 
-    private void revoke(UUID family, Instant now) {
+    private boolean revoke(UUID family, Instant now) {
         jdbc.update("UPDATE blindcurve.refresh_families SET revoked_at = ? WHERE id = ?", utc(now), family);
+        // Do not roll back authoritative HTTP revocation when the broker volume is unavailable.
+        return mqttBenchLeases.revokeFamily(family);
     }
 
     private Tokens issue(Profile profile, UUID family, Instant now) {

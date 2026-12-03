@@ -1,9 +1,12 @@
 package com.blindcurve.backend;
 
 import java.net.URI;
+import java.net.InetAddress;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -20,8 +23,10 @@ import com.github.dockerjava.api.model.Ports;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.core.io.ClassPathResource;
@@ -48,6 +53,9 @@ class PostgisBackendIT {
     private static final String TEST_PASSWORD = "fixture-password-only";
     private static final String APP_PASSWORD = "synthetic-app-integration-password";
     private static final String MIGRATION_PASSWORD = "synthetic-migration-integration-password";
+    private static final String MQTT_SCOPES = "/mqtt/bench/scopes";
+    private static final String MQTT_ORIGIN_KEY = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+    private static final String MQTT_PEER_KEY = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c";
     private static final UUID SYNTHETIC_REPORT = UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final UUID NEAR_LINE = UUID.fromString("00000000-0000-4000-8000-000000000002");
 
@@ -69,6 +77,16 @@ class PostgisBackendIT {
     private ServletWebServerApplicationContext context;
     private JdbcTemplate migrator;
     private JdbcTemplate runtime;
+    private int loopbackOctet = 1;
+    private InetAddress requestSource;
+
+    @BeforeEach
+    void isolateRequestRateBuckets() throws Exception {
+        // Keep requests within one test on the same source address, including concurrent calls.
+        requestSource = InetAddress.getByAddress(new byte[] {127, 0, 0, (byte) ++loopbackOctet});
+    }
+    @TempDir
+    static Path leaseDirectory;
 
     @BeforeAll
     void startBackend() {
@@ -79,6 +97,7 @@ class PostgisBackendIT {
                 .profiles("test")
                 .run("--BC_DB_URL=" + jdbcUrl, "--BC_DB_APP_PASSWORD=" + APP_PASSWORD,
                         "--BC_DB_MIGRATION_PASSWORD=" + MIGRATION_PASSWORD,
+                        "--BC_MQTT_LEASE_DIR=" + leaseDirectory.toAbsolutePath(),
                         "--server.address=127.0.0.1", "--server.port=0");
 
         DataSource migrationDataSource = new DriverManagerDataSource(
@@ -569,6 +588,123 @@ class PostgisBackendIT {
         return UUID.randomUUID() + "@example.test";
     }
 
+    @Test
+    void mqttBenchRequiresDistinctAccountsAndBindsCredentialsToTheirExactSessions() throws Exception {
+        String ownerEmail = freshEmail();
+        assertThat(register(ownerEmail).statusCode()).isEqualTo(201);
+        String owner = access(ownerEmail);
+        String anotherOwnerSession = access(ownerEmail);
+        var peer = freshMqttAccount();
+        String peerAccess = peer.path("accessToken").asString();
+        assertThat(post(MQTT_SCOPES, null, Map.of("publicKey", MQTT_ORIGIN_KEY)).statusCode()).isEqualTo(401);
+        assertThat(post(MQTT_SCOPES, owner, Map.of("publicKey", "bad")).statusCode()).isEqualTo(400);
+
+        var invitation = json(post(MQTT_SCOPES, owner, Map.of("publicKey", MQTT_ORIGIN_KEY)), 201);
+        String scope = invitation.path("scope").asString();
+        String joinPath = MQTT_SCOPES + "/" + scope + "/join";
+        String revokePath = "/api/v1" + MQTT_SCOPES + "/" + scope;
+        String credentialsPath = revokePath + "/credentials";
+        var permission = Map.of("invitation", invitation.path("invitation").asString(), "publicKey", MQTT_PEER_KEY);
+        assertThat(send("GET", credentialsPath, owner, null).statusCode()).isEqualTo(409);
+        assertThat(send("GET", credentialsPath, anotherOwnerSession, null).statusCode()).isEqualTo(404);
+        assertThat(send("DELETE", revokePath, anotherOwnerSession, null).statusCode()).isEqualTo(404);
+        assertThat(post(joinPath, anotherOwnerSession, permission).statusCode()).isEqualTo(409);
+        assertThat(post(joinPath, peerAccess, Map.of("invitation", "0".repeat(64), "publicKey", MQTT_PEER_KEY))
+                .statusCode()).isEqualTo(404);
+
+        var joined = json(post(joinPath, peerAccess, permission), 200);
+        var ownerResponse = send("GET", credentialsPath, owner, null);
+        var ownerCredential = json(ownerResponse, 200);
+        assertThat(ownerResponse.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(ownerCredential.path("peerPublicKey").asString()).isEqualTo(MQTT_PEER_KEY);
+        assertThat(joined.path("peerPublicKey").asString()).isEqualTo(MQTT_ORIGIN_KEY);
+        assertThat(ownerCredential.path("origin").asString()).isEqualTo(joined.path("peerOrigin").asString());
+        assertThat(ownerCredential.path("password").asString()).isNotEqualTo(joined.path("password").asString());
+        Path lease = leaseDirectory.resolve(scope + ".lease");
+        assertThat(lease).exists();
+        assertThat(post(joinPath, peerAccess, permission).statusCode()).isEqualTo(404);
+        assertThat(send("DELETE", revokePath, peerAccess, null).statusCode()).isEqualTo(204);
+        assertThat(lease).doesNotExist();
+        assertThat(send("GET", credentialsPath, owner, null).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void mqttBenchRefreshRetainsTheLeaseAndRefreshReuseRevokesIt() throws Exception {
+        var owner = freshMqttAccount();
+        var peer = freshMqttAccount();
+        String oldAccess = owner.path("accessToken").asString();
+        var refresh = Map.of("refreshToken", owner.path("refreshToken").asString());
+        var invitation = json(post(MQTT_SCOPES, oldAccess, Map.of("publicKey", MQTT_ORIGIN_KEY)), 201);
+        String scope = invitation.path("scope").asString();
+        var active = json(post(MQTT_SCOPES + "/" + scope + "/join", peer.path("accessToken").asString(),
+                Map.of("invitation", invitation.path("invitation").asString(), "publicKey", MQTT_PEER_KEY)), 200);
+        var rotated = json(post("/auth/refresh", null, refresh), 200);
+        String rotatedAccess = rotated.path("accessToken").asString();
+        String credentialsPath = "/api/v1" + MQTT_SCOPES + "/" + scope + "/credentials";
+        var recovered = json(send("GET", credentialsPath, rotatedAccess, null), 200);
+        assertThat(recovered.path("expiresAt").asLong()).isEqualTo(active.path("expiresAt").asLong());
+        assertThat(leaseDirectory.resolve(scope + ".lease")).exists();
+
+        assertThat(post("/auth/refresh", null, refresh).statusCode()).isEqualTo(401);
+        assertThat(leaseDirectory.resolve(scope + ".lease")).doesNotExist();
+        assertThat(send("GET", credentialsPath, rotatedAccess, null).statusCode()).isEqualTo(401);
+        assertThat(send("GET", credentialsPath, peer.path("accessToken").asString(), null).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void mqttBenchJoinRacingLogoutCannotLeaveAnActiveLease() throws Exception {
+        var owner = freshMqttAccount();
+        var peer = freshMqttAccount();
+        String ownerAccess = owner.path("accessToken").asString();
+        var invitation = json(post(MQTT_SCOPES, ownerAccess, Map.of("publicKey", MQTT_ORIGIN_KEY)), 201);
+        String scope = invitation.path("scope").asString();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var responses = executor.invokeAll(List.<Callable<HttpResponse<String>>>of(
+                    () -> post("/auth/logout", null, Map.of("refreshToken", owner.path("refreshToken").asString())),
+                    () -> post(MQTT_SCOPES + "/" + scope + "/join", peer.path("accessToken").asString(),
+                            Map.of("invitation", invitation.path("invitation").asString(), "publicKey", MQTT_PEER_KEY))));
+            assertThat(responses.getFirst().get().statusCode()).isEqualTo(204);
+            assertThat(responses.getLast().get().statusCode()).isIn(200, 404);
+        }
+        assertThat(leaseDirectory.resolve(scope + ".lease")).doesNotExist();
+        assertThat(post(MQTT_SCOPES, ownerAccess, Map.of("publicKey", MQTT_ORIGIN_KEY)).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void httpSessionRevocationSurvivesAnUnavailableBrokerGrant() throws Exception {
+        var owner = freshMqttAccount();
+        var peer = freshMqttAccount();
+        String ownerAccess = owner.path("accessToken").asString();
+        String peerAccess = peer.path("accessToken").asString();
+        var refresh = Map.of("refreshToken", owner.path("refreshToken").asString());
+        var invitation = json(post(MQTT_SCOPES, ownerAccess, Map.of("publicKey", MQTT_ORIGIN_KEY)), 201);
+        String scope = invitation.path("scope").asString();
+        json(post(MQTT_SCOPES + "/" + scope + "/join", peerAccess,
+                Map.of("invitation", invitation.path("invitation").asString(), "publicKey", MQTT_PEER_KEY)), 200);
+        Path lease = leaseDirectory.resolve(scope + ".lease");
+        // A nonempty fixture directory makes removal fail on both Windows and Unix.
+        Files.delete(lease);
+        Files.createDirectory(lease);
+        Path fixture = Files.writeString(lease.resolve("fixture"), "test");
+        try {
+            assertThat(post("/auth/logout", null, refresh).statusCode()).isEqualTo(503);
+            assertThat(post("/auth/refresh", null, refresh).statusCode()).isEqualTo(401);
+            assertThat(send("GET", "/api/v1/users/me", ownerAccess, null).statusCode()).isEqualTo(401);
+            assertThat(send("GET", "/api/v1" + MQTT_SCOPES + "/" + scope + "/credentials", peerAccess, null)
+                    .statusCode()).isEqualTo(404);
+        } finally {
+            Files.deleteIfExists(fixture);
+        }
+        assertThat(post("/auth/logout", null, refresh).statusCode()).isEqualTo(204);
+        assertThat(lease).doesNotExist();
+    }
+
+    private JsonNode freshMqttAccount() throws Exception {
+        String email = freshEmail();
+        json(register(email), 201);
+        return json(login(email), 200);
+    }
+
     private static String field(HttpResponse<String> response, String name) {
         return JSON.readTree(response.body()).path(name).asString();
     }
@@ -585,7 +721,7 @@ class PostgisBackendIT {
 
     private HttpResponse<String> send(String method, String path, String access, Map<String, ?> body) throws Exception {
         int port = context.getWebServer().getPort();
-        try (var client = HttpClient.newHttpClient()) {
+        try (var client = HttpClient.newBuilder().localAddress(requestSource).build()) {
             var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                     .timeout(Duration.ofSeconds(15));
             if (access != null) {

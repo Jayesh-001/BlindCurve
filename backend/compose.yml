@@ -26,5 +26,37 @@ services:
       start_period: 15s
     restart: "no"
     stop_grace_period: 30s
+  mqtt:
+    profiles: [mqtt]
+    build:
+      context: ./docker/mqtt
+    image: blindcurve-mqtt-bench:2.0.23
+    networks: [mqtt-bench]
+    ports:
+      - "127.0.0.1:${BC_MQTT_PORT:-8883}:8883"
+    volumes:
+      - type: bind
+        source: "${BC_MQTT_BENCH_DIR:-${LOCALAPPDATA:-./.mqtt-disabled}/BlindCurve/mqtt-bench}/tls"
+        target: /run/blindcurve/tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${BC_MQTT_BENCH_DIR:-${LOCALAPPDATA:-./.mqtt-disabled}/BlindCurve/mqtt-bench}/leases"
+        target: /run/blindcurve/leases
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    cpus: 1.0
+    pids_limit: 32
+    ulimits:
+      nofile: 128
+    restart: "no"
 volumes:
   postgis-data:
+networks:
+  mqtt-bench:

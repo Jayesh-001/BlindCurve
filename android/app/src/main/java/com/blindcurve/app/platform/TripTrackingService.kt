@@ -49,6 +49,7 @@ class TripTrackingService : Service() {
     private var tracking: Job? = null
     private var warningWatchdog: Job? = null
     private var hazardPolling: Job? = null
+    private var mqttTracking: Job? = null
     private var warnings: WarningSession? = null
     private var promoted = false
 
@@ -58,6 +59,7 @@ class TripTrackingService : Service() {
         val id = intent?.getStringExtra(SESSION_ID)
         if (intent?.action == END && id != null && id == owner) {
             session.requestStop(id)
+            BackendRuntime.get(applicationContext).mqttBench.stop(id)
             return START_NOT_STICKY
         }
         if (owner != null) return START_NOT_STICKY
@@ -108,7 +110,18 @@ class TripTrackingService : Service() {
             return START_NOT_STICKY
         }
 
-        val hazardSync = BackendRuntime.get(applicationContext).hazards
+        val backend = BackendRuntime.get(applicationContext)
+        val hazardSync = backend.hazards
+        if (backend.mqttBench.configured) {
+            mqttTracking = scope.launch {
+                backend.mqttBench.trackTrip(id) {
+                    val trip = session.state.value
+                    trip.id == id && trip.tracking &&
+                        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PERMISSION_GRANTED &&
+                        manager?.let(LocationManagerCompat::isLocationEnabled) == true
+                }
+            }
+        }
         val warningSession = WarningSession(
             null, null,
             SystemClock::elapsedRealtimeNanos, TripRuntime.warnings,
@@ -160,6 +173,7 @@ class TripTrackingService : Service() {
             session.state.collect { state ->
                 if (state.id != id) return@collect
                 if (state.status == TripStatus.STOPPING) {
+                    stopMqtt()
                     stopWarnings()
                     updateNotification(id, "Ending trip tracking")
                     tracking?.cancelAndJoin()
@@ -183,6 +197,7 @@ class TripTrackingService : Service() {
     }
 
     override fun onDestroy() {
+        stopMqtt()
         stopWarnings()
         val cleanupInterrupted = tracking?.isCompleted == false || TripRuntime.hasUnconfirmedRemoval()
         scope.cancel()
@@ -199,6 +214,13 @@ class TripTrackingService : Service() {
         hazardPolling?.cancel()
         warnings?.close()
         warnings = null
+    }
+
+    private fun stopMqtt() {
+        if (mqttTracking == null) return
+        owner?.let(BackendRuntime.get(applicationContext).mqttBench::stop)
+        mqttTracking?.cancel()
+        mqttTracking = null
     }
 
     private fun failStart(id: String, reason: TripEndReason) {

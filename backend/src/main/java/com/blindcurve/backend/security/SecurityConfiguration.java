@@ -120,6 +120,13 @@ public class SecurityConfiguration {
                             .hasAnyRole("USER", "MODERATOR", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/hazard-reports")
                             .hasAnyRole("USER", "MODERATOR", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/mqtt/bench/scopes",
+                                "/api/v1/mqtt/bench/scopes/{scope}/join")
+                            .hasAnyRole("USER", "MODERATOR", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/mqtt/bench/scopes/{scope}/credentials")
+                            .hasAnyRole("USER", "MODERATOR", "ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/mqtt/bench/scopes/{scope}")
+                            .hasAnyRole("USER", "MODERATOR", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/moderation/reports",
                                 "/api/v1/moderation/reports/{id}", "/api/v1/moderation/reports/{id}/candidates")
                             .hasAnyRole("MODERATOR", "ADMIN")

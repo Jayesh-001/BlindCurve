@@ -19,11 +19,20 @@ final class RequestLimits extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        String path = request.getServletPath();
+        boolean bench = path.startsWith("/api/v1/mqtt/bench/");
+        if (bench) {
+            response.setHeader("Cache-Control", "no-store");
+            if (!allow("mqtt-bench:" + request.getUserPrincipal().getName(), 30)) {
+                response.setHeader("Retry-After", "60");
+                problem(response, 429, "Request rate exceeded.");
+                return;
+            }
+        }
         if (!"POST".equals(request.getMethod())) {
             chain.doFilter(request, response);
             return;
         }
-        String path = request.getServletPath();
         if (path.startsWith("/api/v1/auth/") || path.equals("/api/v1/hazard-reports")) {
             String principal = request.getUserPrincipal() == null ? request.getRemoteAddr()
                     : request.getUserPrincipal().getName();
@@ -33,7 +42,10 @@ final class RequestLimits extends OncePerRequestFilter {
                 return;
             }
         }
-        int limit = path.equals("/api/v1/admin/road-geometries") ? LIMIT : 16 * 1024;
+        int limit = bench ? 1024 : 16 * 1024;
+        if (path.equals("/api/v1/admin/road-geometries")) {
+            limit = LIMIT;
+        }
         if (request.getContentLengthLong() > limit) {
             problem(response, 413, "Request body too large.");
             return;

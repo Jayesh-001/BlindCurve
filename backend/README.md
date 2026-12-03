@@ -2,6 +2,8 @@
 
 BlindCurve runs locally as a Spring Boot modular monolith backed by PostgreSQL and PostGIS. Phase 3B adds bearer authentication, private community reports, moderation, and verified hazard distribution. Follow the [Phase 3B API and operator guide](PHASE-3B.md) to add the local signing key to the existing .env before starting. The guide links the Postman collection and the Android integration contract.
 
+Phase 4A adds local, opt-in synthetic MQTT enrollment and a digest-pinned Eclipse Mosquitto 2.0.23 TLS service under the Compose `mqtt` profile. Set `BC_MQTT_LEASE_DIR` only for the local or disposable test backend. The existing PostgreSQL service and volume are used as before. See the [Phase 4A setup and verification guide](../docs/PHASE-4A-ACCEPTANCE.md) and [telemetry contract](../docs/PHASE-4A-PROTOCOL.md).
+
 | Component | Version |
 | --- | --- |
 | Java | 21 LTS. Temurin 21.0.13.1 was detected on the operator workstation. |

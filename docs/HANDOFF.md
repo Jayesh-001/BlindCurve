@@ -1,6 +1,6 @@
 # BlindCurve operator handoff
 
-**3 December 2026. Phase 3C software acceptance complete.** The acceptance record contains 125 passing tests, a successful Android debug APK build and passing lint. Phase 4A is ready for a separate development conversation. The handset checklist and real-road safety evidence remain open.
+**3 December 2026. Phase 4A software acceptance is closed.** See [the acceptance evidence](PROGRESS.md). Handset checks and real-road safety evidence remain open.
 
 Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [Android setup guide](../android/README.md). The historical [Phase 0 specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md), [original review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available. Reuse them when relevant.
 
@@ -94,13 +94,19 @@ From `D:\BlindCurve\android`, use the configured Android Studio JDK and run:
 
 ## Phase 4A handoff
 
-- The Phase 3C software acceptance condition for Phase 4A is satisfied. Start in a new development conversation. Begin by mapping the approved scope to the [Phase 0 communication, telemetry and safety constraints](designs/phase-0/SPEC.md) and the existing backend session and Android foreground trip service. Phase 4A implementation and review are pending. Phase 4B requires separate explicit approval.
-- Introduce pinned Mosquitto and MQTT 5 clients with authenticated TLS and hostname verification. Provide isolated development and disposable test brokers. Extend backend Compose without replacing PostGIS or deleting its volume. Generate local certificates and credentials outside version control and keep broker access private. Use Spring Boot integration where required.
-- Bind MQTT enrollment and credentials to the existing authenticated account and session and a scoped pseudonymous identity. Enforce exact publish and subscribe permissions and session and region isolation. Deny anonymous access, wildcards and impersonation. Verify revocation for connected clients and document the enforcement boundary after logout or revocation.
-- Define a versioned, bounded telemetry payload with authenticated origin, sequence, original acquisition time, location or approved road-relative position, horizontal uncertainty, optional speed and direction, geometry version where applicable and observation expiry. State units and coordinate conventions. Minimize precise location disclosure and avoid storing continuous trajectories. Validate size, numeric values, scope, freshness, sequence and clock uncertainty. Preserve the Phase 0 acquisition-age gate.
-- Follow the Phase 0 transport baseline of QoS 0 for replaceable telemetry, Clean Start, Session Expiry 0, short message expiry, bounded buffering, fresh sends after reconnect and no retained observations. Document trade-offs and test duplicates, out-of-order observations, outages, recovery and bounded backoff. Tie Android transport to the consented foreground trip and authenticated session. Release it when the trip ends or authorization is revoked. Keep guest GPS and offline bend advisories independent of MQTT. Show Internet, backend, MQTT and peer availability separately. Missing or stale peer evidence remains unknown.
-- Use two deterministic enrolled clients and a disposable broker for TLS, credential, ACL, spoofing, isolation, revocation, validation, replay, freshness, reconnect, outage and resource-bound tests. Cover Android trip cleanup and offline advisory independence. Use a focused independent security, privacy and transport review after implementation. Keep physical bench checks separate. Encounter prediction, oncoming warnings, road-clear indications, Google Maps, P2P and SOS are outside Phase 4A.
-- Suggested GitHub Desktop commit summary for this checkpoint is `test: complete Phase 3C software acceptance`.
+- Phase 4A was implemented from `647b442`. Use the [implementation record](designs/phase-4a-implementation.md), [telemetry contract](PHASE-4A-PROTOCOL.md) and [three focused reviews](designs/phase-4a-review.md) for current design and limitations. Phase 3C's 125 passing tests remain the accepted starting baseline.
+- The 15:23 IST targeted regression passed all 18 PostGIS/REST cases and the signed broker bench. The 15:09 IST run established the remaining software gates. Use the two transcripts and the corresponding Failsafe, Surefire and Gradle reports for the 175-case combined result.
+- The broker requires private TLS and exact scoped credentials. An abrupt issuer stop or a lease write failure leaves the prior grant bounded by its original lifetime, at most 120 seconds. A removal failure returns pending revocation while the HTTP session is already revoked. Live devices need separate clock, geometry, energy, lifecycle and handset radio evidence. Android's debug connection never shares actual GPS and leaves peer evidence unknown.
+- Preserve D18, [deferred API and handset checks](PHASE-3C-ACCEPTANCE.md), and separately authorized safety validation.
+- Suggested GitHub Desktop commit summary is `feat: add Phase 4A synthetic MQTT TLS bench`.
+
+## Phase 4B implementation handoff
+
+Phase 4B awaits separate authorization. The checkout contains Python station geometry and deterministic motion in [geometry.py](../simulation/geometry.py) and [motion.py](../simulation/motion.py). These supply fixtures and independent trajectories. The [Phase 0 specification](designs/phase-0/SPEC.md) defines the causal constant-speed baseline, acceleration-bounded common-time encounter predicate, stopped-vehicle handling and independent oracle requirements. There is no executable Python encounter predictor in this checkout. Implement and verify that reference when Phase 4B starts, using ground truth separately from predictor inputs.
+
+Replay shared synthetic fixtures against the Python reference and Kotlin implementation. Require compatible verified branches and simultaneous station overlap inside the blind zone. Cover exact endpoints, crossings outside the zone, same-direction and stopped vehicles, ambiguous branches, absent peers, and stale or replayed evidence. Consume [signed telemetry](PHASE-4A-PROTOCOL.md) through authenticated scope, origin, geometry, sequence and freshness checks. Keep Kotlin prediction and cue expiry local and independent of backend availability. Recheck evidence at evaluation and cue onset. Missing, expired and indeterminate evidence stays unknown.
+
+Preserve D18 and synthetic/live separation. Android's Phase 4A debug connector sends no live positions and admits no peer data for prediction. Physical clock calibration, verified matching coverage, consent and location privacy, handset lifecycle and audio checks, and separately approved real-road safety validation remain required before live use.
 
 ## Remaining limitations and evidence gates
 

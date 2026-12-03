@@ -175,6 +175,20 @@ internal class AccountSession(private val api: AccountApi, private val vault: Ac
         return second
     }
 
+    /** Optional bench requests may be canceled without starting a shared refresh rotation. */
+    suspend fun authorizedWithCurrentAccess(
+        lease: AccountLease,
+        path: String,
+        body: String,
+        maxBytes: Int,
+    ): BackendResponse {
+        val token = onSession { requireSession(lease); access ?: throw signInRequired() }
+        if (!isCurrent(lease)) throw signInRequired()
+        val response = api.request(path, token, body, maxBytes)
+        if (!isCurrent(lease)) throw signInRequired()
+        return response
+    }
+
     private suspend fun rotate(lease: AccountLease): String {
         val old = requireSession(lease)
         try {

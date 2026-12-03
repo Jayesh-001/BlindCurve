@@ -13,6 +13,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AccountSessionTest {
+    @Test fun optionalBenchJoinCannotRotateOrClearARestoredAccount() = runBlocking {
+        val api = FakeApi()
+        val vault = FakeVault(RefreshRecord(profile, "refresh1"))
+        val session = AccountSession(api, vault)
+        session.restore()
+        val lease = checkNotNull(session.lease())
+        val denied = failure { session.authorizedWithCurrentAccess(lease, "/bench", "{}", 2048) }
+        assertEquals(401, (denied as AccountException).status)
+        assertEquals(0, api.rotations)
+        assertTrue(session.isCurrent(lease))
+        assertEquals("refresh1", vault.record?.refresh)
+    }
+
+    @Test fun cancellingAnOptionalBenchJoinDoesNotInvalidateTheAccount() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val never = CompletableDeferred<Unit>()
+        val api = FakeApi().apply { onRequest = { entered.complete(Unit); never.await(); 200 } }
+        val vault = FakeVault()
+        val session = signedIn(api, vault)
+        val lease = checkNotNull(session.lease())
+        val join = launch { session.authorizedWithCurrentAccess(lease, "/bench", "{}", 2048) }
+        entered.await()
+        join.cancelAndJoin()
+        assertTrue(session.isCurrent(lease))
+        assertNotNull(vault.record)
+        assertEquals(0, api.rotations)
+    }
+
     @Test fun concurrentUnauthorizedRequestsRotateOnce() = runBlocking {
         val entered = AtomicInteger()
         val both = CompletableDeferred<Unit>()

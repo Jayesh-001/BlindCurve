@@ -37,7 +37,9 @@ public class AccountController {
     @PostMapping("/auth/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void logout(@Valid @RequestBody Refresh body) {
-        accounts.logout(body.refreshToken());
+        if (!accounts.logout(body.refreshToken())) {
+            throw new ApiFailure(HttpStatus.SERVICE_UNAVAILABLE, "The HTTP session ended. MQTT revocation is pending.");
+        }
     }
 
     @GetMapping("/users/me")

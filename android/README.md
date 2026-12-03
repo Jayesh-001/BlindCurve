@@ -4,6 +4,8 @@ Phase 2A is the native Kotlin/Compose foundation for `com.blindcurve.app`. It in
 
 Phase 2B adds foreground GPS diagnostics. The app uses the Google Play services location library where available and Android location providers elsewhere. Google Maps integration is postponed. GPS diagnostics require no API key, Cloud billing or internet connection in the app.
 
+Phase 4A adds a debug-only, consented MQTT 5 diagnostics connector using Eclipse Paho 1.2.5. It shares the foreground trip lifecycle and existing account identity. Android sends no location through MQTT and always leaves peer evidence unknown. Guest tracking and offline alerts use their existing local paths. For the ignored bench CA asset, private ADB port forwards and join instructions, see the [Phase 4A operator guide](../docs/PHASE-4A-ACCEPTANCE.md#optional-development-broker-and-android-diagnostics).
+
 ## Build and run on Windows
 
 1. Open Android Studio and choose **File → Open**. Select `D:\BlindCurve\android`, the directory containing `settings.gradle.kts`.

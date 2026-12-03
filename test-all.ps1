@@ -8,8 +8,15 @@ param(
     [string]$MavenRepository,
     [switch]$MavenOffline,
     [switch]$RequireDevice,
-    [switch]$EnvironmentAndPythonOnly
+    [switch]$EnvironmentAndPythonOnly,
+    [switch]$Phase4A,
+    [switch]$Phase4ATargeted
 )
+
+if (($Phase4A -and ($EnvironmentAndPythonOnly -or $Phase4ATargeted)) -or
+    ($Phase4ATargeted -and $EnvironmentAndPythonOnly)) {
+    throw 'Choose one regression mode.'
+}
 
 $scripts = Join-Path $PSScriptRoot 'scripts'
 $environmentArguments = @{}
@@ -32,6 +39,24 @@ if ($EnvironmentAndPythonOnly) {
     $checks = [ordered]@{
         'Environment' = $checks['Environment']
         'Python simulation' = $checks['Python simulation']
+    }
+}
+if ($Phase4A) {
+    $checks['Signed synthetic MQTT bench'] = {
+        & "$scripts/test-mqtt.ps1" -JdkPath $BackendJdkPath -PythonPath $PythonPath `
+            -MavenRepository $MavenRepository -Offline:$MavenOffline
+    }
+}
+if ($Phase4ATargeted) {
+    $checks = [ordered]@{
+        'Backend integration and REST' = {
+            & "$scripts/test-backend.ps1" -Mode Integration -JdkPath $BackendJdkPath `
+                -MavenRepository $MavenRepository -Offline:$MavenOffline
+        }
+        'Signed synthetic MQTT bench' = {
+            & "$scripts/test-mqtt.ps1" -BenchOnly -JdkPath $BackendJdkPath -PythonPath $PythonPath `
+                -MavenRepository $MavenRepository -Offline:$MavenOffline
+        }
     }
 }
 

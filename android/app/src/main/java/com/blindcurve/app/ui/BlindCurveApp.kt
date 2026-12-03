@@ -36,6 +36,7 @@ import com.blindcurve.app.remote.AccountSession
 import com.blindcurve.app.remote.BackendStatus
 import com.blindcurve.app.remote.ReportRepository
 import com.blindcurve.app.remote.HazardSync
+import com.blindcurve.app.remote.MqttBenchRuntime
 
 private enum class Screen(val title: String) {
     HOME("BlindCurve"),
@@ -81,6 +82,7 @@ internal fun BlindCurveApp(
     account: AccountSession,
     reports: ReportRepository,
     hazards: HazardSync,
+    mqttBench: MqttBenchRuntime,
     debugDemoEnabled: Boolean,
     tripNotificationsVisible: Boolean,
     startTrip: () -> Unit,
@@ -153,7 +155,10 @@ internal fun BlindCurveApp(
                 composable(Screen.ACCOUNT.name) { AccountScreen(account) }
                 composable(Screen.SETTINGS.name) {
                     SettingsScreen(internet, locationAccess, requestLocation, openPermissionSettings,
-                        debugDemoEnabled && !trip.ownsLocation) {
+                        debugDemoEnabled && !trip.ownsLocation,
+                        benchSettings = {
+                            if (debugDemoEnabled) MqttBenchSettings(mqttBench, account, trip, locationAccess)
+                        }) {
                         HazardDownload(hazards, account, gps, locationAccess, trip.ownsLocation,
                             startDiagnostics, stopDiagnostics)
                     }
@@ -238,7 +243,8 @@ private fun HomeScreen(
         HorizontalDivider()
         Text(internet.label(), style = MaterialTheme.typography.labelLarge)
         Text(backendStatus.label)
-        Text("Live vehicle detection unavailable. Other traffic unknown.")
+        Text("MQTT unavailable for live trips.")
+        Text("Other traffic unknown.")
     }
 }
 
@@ -303,6 +309,7 @@ private fun SettingsScreen(
     requestLocation: () -> Unit,
     openPermissionSettings: () -> Unit,
     showSyntheticDemo: Boolean,
+    benchSettings: @Composable () -> Unit,
     hazardSettings: @Composable () -> Unit,
 ) {
     Column(
@@ -319,6 +326,7 @@ private fun SettingsScreen(
         Text("Live vehicle detection unavailable. Other traffic unknown.")
         hazardSettings()
         if (showSyntheticDemo) SyntheticBendDemo()
+        benchSettings()
     }
 }
 

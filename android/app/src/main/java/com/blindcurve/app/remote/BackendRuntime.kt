@@ -20,6 +20,7 @@ internal enum class BackendStatus(val label: String) {
 internal class BackendRuntime private constructor(context: Context) {
     val http = BackendHttp(BuildConfig.BC_BACKEND_URL, BuildConfig.DEBUG)
     val account = AccountSession(HttpAccountApi(http), KeystoreAccountVault(context, http.originKey))
+    val mqttBench = MqttBenchRuntime(context, account, http)
     val reports = ReportRepository(context, account, http)
     val hazards = HazardSync(context, account, http)
     private val current = MutableStateFlow(if (http.configured) BackendStatus.CHECKING else BackendStatus.UNCONFIGURED)

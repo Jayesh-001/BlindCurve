@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                 account = backend.account,
                 reports = backend.reports,
                 hazards = backend.hazards,
+                mqttBench = backend.mqttBench,
                 debugDemoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
                 tripNotificationsVisible = tripNotificationsVisible,
                 startTrip = ::startTrip,

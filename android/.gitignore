@@ -10,3 +10,4 @@ keystore.properties
 *.keystore
 *.apk
 *.aab
+/app/src/debug/assets/mqtt-bench-ca.pem

@@ -21,4 +21,6 @@ Some controls have implementation and deterministic test coverage. No field vali
 
 Phase 3B adds separate review and publication evidence, synthetic exclusion, regional validity and online invalidations for H7, H9 and H10. A proximity candidate cannot prove branch identity or visibility. An empty snapshot indicates unknown coverage. Real-road directional evidence and Phase 3C expiry and invalidation tests remain necessary.
 
+Phase 4A adds synthetic controls for H1, H3, H4 and H10. Broker authentication and topic ownership guard disclosure. Signed counterpart scope, versioned geometry, monotonic order and conservative acquisition age guard admission. The Android debug bench discards peer payloads and has no device location publisher. Real-road matching coverage under D18, calibrated physical clocks, a handset bench, and professionally controlled road evidence remain outstanding. The transport bench establishes no oncoming alert behavior.
+
 The [review ledger](designs/phase-0/goldfish_review_report.md) adds required cases for understated terminal speed, same-slab false meetings, stopped participants, full suspension, muted cues, expired authority and cross-transport chronology. The [handoff](HANDOFF.md) records residual limitations and verification boundaries.
