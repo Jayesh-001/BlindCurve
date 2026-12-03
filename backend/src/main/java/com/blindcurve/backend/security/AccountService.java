@@ -47,10 +47,14 @@ public class AccountService {
         this.dummyHash = passwords.encode(UUID.randomUUID().toString());
     }
 
+    static final String REGISTRATION_PASSWORD_HELP = "Use at least 12 characters and at most 72 UTF-8 bytes for the password.";
+
     Profile register(String email, String name, String password) {
-        if (password.codePointCount(0, password.length()) < 12 || utf8Length(password) > 72
-                || name.isBlank()) {
-            throw new ApiFailure(HttpStatus.BAD_REQUEST, "Use a display name and a password of 12 characters to 72 UTF-8 bytes.");
+        if (password.codePointCount(0, password.length()) < 12 || utf8Length(password) > 72) {
+            throw new ApiFailure(HttpStatus.BAD_REQUEST, REGISTRATION_PASSWORD_HELP);
+        }
+        if (name.isBlank()) {
+            throw new ApiFailure(HttpStatus.BAD_REQUEST, "Enter a display name (1 to 80 characters).");
         }
         try {
             return jdbc.queryForObject("""

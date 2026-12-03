@@ -19,7 +19,12 @@ import java.io.IOException
 import java.util.Locale
 
 /** Pre-renders a fixed sentence. Precise location and warning deadlines never enter TTS. */
-internal class OfflineAdvisoryAudio(context: Context) : AdvisoryAudio {
+internal class OfflineAdvisoryAudio(context: Context, private val cue: Cue = Cue.BEND) : AdvisoryAudio {
+    enum class Cue(val sentence: String) {
+        BEND("Blind turn ahead. Slow down and proceed cautiously."),
+        SYNTHETIC_ENCOUNTER("Synthetic oncoming vehicle."),
+    }
+    private val sentence = cue.sentence
     private val app = context.applicationContext
     private val manager = app.getSystemService(AudioManager::class.java)
     private val notification = app.getSystemService(NotificationManager::class.java)
@@ -84,7 +89,7 @@ internal class OfflineAdvisoryAudio(context: Context) : AdvisoryAudio {
             return false
         }
         focusHeld = true
-        if (!stillEligible() || !canPlayByPolicy()) {
+        if (!canPlayByPolicy() || !stillEligible()) {
             stop()
             return false
         }
@@ -138,7 +143,7 @@ internal class OfflineAdvisoryAudio(context: Context) : AdvisoryAudio {
                 override fun onError(utteranceId: String) { handler.post { makeUnavailable() } }
             }
             if (tts.setOnUtteranceProgressListener(listener) != TextToSpeech.SUCCESS ||
-                tts.synthesizeToFile(SENTENCE, Bundle(), clip, "offline-bend") != TextToSpeech.SUCCESS
+                tts.synthesizeToFile(sentence, Bundle(), clip, "offline-advisory") != TextToSpeech.SUCCESS
             ) makeUnavailable()
         } catch (_: RuntimeException) {
             makeUnavailable()
@@ -206,6 +211,11 @@ internal class OfflineAdvisoryAudio(context: Context) : AdvisoryAudio {
     override fun stop() {
         val audio = player
         if (attemptActive && audio != null) {
+            if (cue == Cue.SYNTHETIC_ENCOUNTER) {
+                // The run permits one submission. Release even if native playback has not started.
+                makeUnavailable()
+                return
+            }
             playbackStarted()
             attemptActive = false
             try {
@@ -241,7 +251,4 @@ internal class OfflineAdvisoryAudio(context: Context) : AdvisoryAudio {
         releaseSynthesis()
     }
 
-    private companion object {
-        const val SENTENCE = "Blind turn ahead. Slow down and proceed cautiously."
-    }
 }

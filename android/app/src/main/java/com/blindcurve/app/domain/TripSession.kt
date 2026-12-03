@@ -22,6 +22,7 @@ data class TripState(
     val estimatedDistanceMeters: Double = 0.0,
     val gps: GpsDiagnostics = GpsDiagnostics(),
     val endReason: TripEndReason? = null,
+    val synthetic: Boolean = false,
 ) {
     val tracking: Boolean get() = status == TripStatus.ACTIVE || status == TripStatus.DEGRADED
     val ownsLocation: Boolean get() = tracking || status == TripStatus.STARTING || status == TripStatus.STOPPING
@@ -36,10 +37,10 @@ internal class TripSession(
     private val mutableState = MutableStateFlow(TripState())
     val state = mutableState.asStateFlow()
 
-    fun requestStart(): String? {
+    fun requestStart(synthetic: Boolean = false): String? {
         if (state.value.ownsLocation) return null
         val id = UUID.randomUUID().toString()
-        mutableState.value = TripState(id = id, status = TripStatus.STARTING)
+        mutableState.value = TripState(id = id, status = TripStatus.STARTING, synthetic = synthetic)
         return id
     }
 
@@ -50,7 +51,7 @@ internal class TripSession(
             status = TripStatus.DEGRADED,
             startedAtEpochMillis = wallMillis(),
             startedAtNanos = nowNanos(),
-            gps = GpsDiagnostics(status = GpsStatus.WAITING, active = true),
+            gps = if (current.synthetic) GpsDiagnostics() else GpsDiagnostics(status = GpsStatus.WAITING, active = true),
         )
         return true
     }
@@ -94,7 +95,7 @@ internal class TripSession(
     ) = coroutineScope {
         val current = state.value
         val start = current.startedAtNanos
-        if (current.id != id || !current.tracking || start == null) return@coroutineScope
+        if (current.id != id || current.synthetic || !current.tracking || start == null) return@coroutineScope
         val assessment = FixAssessment(start, access, config)
         val distance = TripDistance()
         val ticks = launch {

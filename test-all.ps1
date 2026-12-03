@@ -9,7 +9,7 @@ param(
     [switch]$MavenOffline,
     [switch]$RequireDevice,
     [switch]$EnvironmentAndPythonOnly,
-    [switch]$Phase4A,
+    [Alias('Phase4B')][switch]$Phase4A,
     [switch]$Phase4ATargeted
 )
 

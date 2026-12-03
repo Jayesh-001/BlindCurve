@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.blindcurve.app.remote.AccountException
 import com.blindcurve.app.remote.AccountSession
 import com.blindcurve.app.remote.SignOutStatus
+import com.blindcurve.app.remote.registrationValidation
 import java.io.IOException
 import kotlinx.coroutines.launch
 
@@ -214,6 +215,13 @@ internal fun AccountScreen(session: AccountSession) {
                 )
                 Button(
                     onClick = {
+                        if (registering) {
+                            val problem = registrationValidation(email, displayName, password)
+                            if (problem != null) {
+                                error = problem
+                                return@Button
+                            }
+                        }
                         val submittedPassword = password
                         clearPassword()
                         if (registering) {
@@ -230,8 +238,7 @@ internal fun AccountScreen(session: AccountSession) {
                             }
                         }
                     },
-                    enabled = !busy && email.isNotBlank() && password.isNotEmpty() &&
-                        (!registering || displayName.isNotBlank()),
+                    enabled = !busy && (registering || email.isNotBlank() && password.isNotEmpty()),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(actionLabel) }
                 TextButton(

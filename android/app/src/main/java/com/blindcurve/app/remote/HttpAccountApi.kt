@@ -8,7 +8,7 @@ internal class HttpAccountApi(private val http: BackendHttp) : AccountApi {
     override suspend fun register(email: String, displayName: String, password: String) {
         val body = JSONObject().put("email", email).put("displayName", displayName).put("password", password)
         val result = http.request("/auth/register", body = body.toString())
-        if (result.status != 201) throw accountError(result)
+        if (result.status != 201) throw registrationError(result)
         parseProfile(result.body)
     }
 
@@ -67,13 +67,40 @@ internal fun parseProfile(body: String): AccountProfile = decode {
     AccountProfile(id, email, displayName, role)
 }
 
+private const val EMAIL_HELP = "Enter a valid email address (up to 254 characters)."
+private const val NAME_HELP = "Enter a display name (1 to 80 characters)."
+internal const val REGISTRATION_PASSWORD_HELP = "Use at least 12 characters and at most 72 UTF-8 bytes for the password."
+
+internal fun registrationValidation(email: String, name: String, password: String): String? {
+    val address = email.trim()
+    val separator = address.lastIndexOf('@')
+    return when {
+        address.length > 254 || separator <= 0 || separator == address.lastIndex -> EMAIL_HELP
+        name.trim().length !in 1..80 -> NAME_HELP
+        password.isBlank() || password.codePointCount(0, password.length) < 12 ||
+            password.toByteArray(Charsets.UTF_8).size > 72 -> REGISTRATION_PASSWORD_HELP
+        else -> null
+    }
+}
+
+internal fun registrationError(response: BackendResponse): AccountException {
+    if (response.status != 400) return accountError(response)
+    val detail = try { JSONObject(response.body).optString("detail") } catch (_: JSONException) { "" }
+    val message = when (detail) {
+        EMAIL_HELP, NAME_HELP, REGISTRATION_PASSWORD_HELP -> detail
+        else -> "Check the email, display name and password requirements, then try again."
+    }
+    return AccountException(message, response.status)
+}
+
 private fun accountError(response: BackendResponse) = AccountException(
     when (response.status) {
         400 -> "Check the account details and try again."
         401 -> "The credentials or session were not accepted."
         403 -> "This account cannot perform that action."
-        409 -> "The account could not be created with these details."
-        429 -> "Too many attempts. Wait before trying again."
+        409 -> "Could not create the account. Check your details or try signing in."
+        429 -> response.retryAfterSeconds?.let { "Too many attempts. Try again in $it seconds." }
+            ?: "Too many attempts. Wait before trying again."
         else -> "The backend is unavailable. Try again later."
     },
     response.status,

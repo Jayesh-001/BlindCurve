@@ -35,3 +35,8 @@ The operator provisionally accepted D03-D04, synthetic geometry, road-relative e
 | What should be retained from participant telemetry and for how long? | Backend and network | Data inventory and security review |
 | What report evidence, parked/passenger interaction policy and bundle validity window will be accepted? | Android, geospatial, backend and QA | Moderation cases, gesture/submit guards, offline expiry and withdrawal tests |
 | Which Maps agreement and Routes credential boundary apply? | Android and operator | Account-specific terms review, restricted access design and successful failure-path tests |
+
+### Phase 4B synthetic checkpoint
+
+- D21. Evaluate a common-time witness across signed-motion reachability bounds on one compatible branch. Partition by braking stops, speed caps and endpoint-polynomial roots. Near numerical ambiguity yields unknown when no valid witness is found. The displayed time and station are a possible envelope witness, and closing speed is a midpoint diagnostic.
+- D22. Keep Android's encounter demo local, visual and synthetic. Use Phase 4A verified signed observations only in the synthetic Python adapter. Wire v1 does not independently establish live branch identity, motion quality or physical calibration. Live peer use and audio onset remain gated.

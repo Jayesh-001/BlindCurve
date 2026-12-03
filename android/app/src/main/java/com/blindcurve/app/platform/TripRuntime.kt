@@ -5,11 +5,14 @@ import android.content.Context
 import android.location.LocationManager
 import android.os.SystemClock
 import androidx.core.location.LocationManagerCompat
+import com.blindcurve.app.BuildConfig
 import com.blindcurve.app.domain.DiagnosticsSession
 import com.blindcurve.app.domain.ExclusiveLocationTracker
 import com.blindcurve.app.domain.TripEndReason
 import com.blindcurve.app.domain.TripSession
 import com.blindcurve.app.domain.bend.WarningView
+import com.blindcurve.app.domain.encounter.Encounter
+import com.blindcurve.app.domain.encounter.SignedBenchPeer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal object TripRuntime {
     val session = TripSession(SystemClock::elapsedRealtimeNanos, System::currentTimeMillis)
     val warnings = MutableStateFlow(WarningView())
+    val syntheticEncounter = MutableStateFlow<Encounter?>(null)
     private val diagnosticsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var diagnosticsSession: DiagnosticsSession? = null
     private var adapter: AndroidLocationTracker? = null
@@ -38,8 +42,10 @@ internal object TripRuntime {
 
     fun hasUnconfirmedRemoval(): Boolean = adapter?.hasUnconfirmedRemoval() == true
 
-    fun start(activity: Activity) {
-        val id = session.requestStart() ?: return
+    fun start(activity: Activity, synthetic: Boolean = false) {
+        if (synthetic && (!BuildConfig.DEBUG || !SignedBenchPeer.platformAvailable())) return
+        val id = session.requestStart(synthetic) ?: return
+        if (synthetic) syntheticEncounter.value = null
         diagnosticsSession?.stop()
         val manager = activity.getSystemService(LocationManager::class.java)
         if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) {

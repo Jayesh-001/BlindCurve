@@ -88,3 +88,6 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
+
+android.sourceSets.getByName("test").resources.srcDir("../../simulation/scenarios")
+android.sourceSets.getByName("debug").assets.srcDir("../../simulation/scenarios/signed-encounter")

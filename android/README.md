@@ -91,3 +91,16 @@ Run the build, unit-test and lint tasks above on the operator host, then install
 For the future verified-dataset path, independently verify both approach directions, moving away, stationary inside, adjacent-road ambiguity, stale fixes, loss and recovery, locked-screen advisory delivery and end-trip cancellation on a controlled setup. This is blocked until a verified live dataset is available.
 
 [Android hardware-device setup](https://developer.android.com/studio/run/device) · [AGP 9.2 compatibility](https://developer.android.com/build/releases/agp-9-2-0-release-notes) · [Gradle Java compatibility](https://docs.gradle.org/current/userguide/compatibility.html)
+
+## Emulator account registration
+
+Start the local backend on the workstation's port 8080. From PowerShell, forward the emulator's loopback port to the workstation and verify the mapping.
+
+```powershell
+adb -s emulator-5554 reverse tcp:8080 tcp:8080
+adb -s emulator-5554 reverse --list
+```
+
+The debug APK defaults to `http://127.0.0.1:8080`. If a Gradle property or environment variable overrides `BC_BACKEND_URL`, rebuild the debug APK with that loopback URL. Keep PostGIS on the workstation. Run `./scripts/test-registration.ps1` from the repository root for the targeted checks. After rebuilding and restarting Spring Boot and installing the new debug APK, use a disposable email and a password of at least 12 characters and at most 72 UTF-8 bytes. Record the HTTP status and redacted validation message if registration fails. Keep passwords and tokens out of logs.
+
+**Run signed synthetic encounter** appears in debug Settings when no trip owns location and the platform exposes Ed25519 key and signature support. During this synthetic run Settings shows its Stop control. A live trip hides the synthetic control. To start, keep the app resumed, grant location permission, and enable device location. The service needs those for foreground promotion and acquires no GPS fixes in this mode. Account sign-in and backend connectivity are independent of the demo. Spoken output requires an installed offline English voice and eligible audio settings.

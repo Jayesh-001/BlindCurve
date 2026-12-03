@@ -86,6 +86,7 @@ internal fun BlindCurveApp(
     debugDemoEnabled: Boolean,
     tripNotificationsVisible: Boolean,
     startTrip: () -> Unit,
+    startSyntheticTrip: () -> Unit,
     endTrip: () -> Unit,
     startDiagnostics: () -> Unit,
     stopDiagnostics: () -> Unit,
@@ -157,7 +158,12 @@ internal fun BlindCurveApp(
                     SettingsScreen(internet, locationAccess, requestLocation, openPermissionSettings,
                         debugDemoEnabled && !trip.ownsLocation,
                         benchSettings = {
-                            if (debugDemoEnabled) MqttBenchSettings(mqttBench, account, trip, locationAccess)
+                            if (debugDemoEnabled && (!trip.ownsLocation || trip.synthetic)) {
+                                SyntheticEncounterDemo(trip, startSyntheticTrip, endTrip)
+                            }
+                            if (debugDemoEnabled && !trip.synthetic) {
+                                MqttBenchSettings(mqttBench, account, trip, locationAccess)
+                            }
                         }) {
                         HazardDownload(hazards, account, gps, locationAccess, trip.ownsLocation,
                             startDiagnostics, stopDiagnostics)
@@ -217,8 +223,13 @@ private fun HomeScreen(
 
         MapPlaceholder()
 
-        TripControls(trip, locationAccess, tripNotificationsVisible, startTrip, endTrip, openPermissionSettings)
-        if (trip.tracking) WarningPanel(warnings)
+        if (trip.synthetic && trip.ownsLocation) {
+            Text("Synthetic encounter demonstration")
+            TextButton(onClick = endTrip) { Text("Stop demonstration") }
+        } else {
+            TripControls(trip, locationAccess, tripNotificationsVisible, startTrip, endTrip, openPermissionSettings)
+        }
+        if (trip.tracking && !trip.synthetic) WarningPanel(warnings)
 
         if (!trip.ownsLocation && gps.active) {
             FilledTonalButton(onClick = stopDiagnostics, modifier = Modifier.fillMaxWidth()) {
@@ -325,7 +336,9 @@ private fun SettingsScreen(
         Text(internet.label())
         Text("Live vehicle detection unavailable. Other traffic unknown.")
         hazardSettings()
-        if (showSyntheticDemo) SyntheticBendDemo()
+        if (showSyntheticDemo) {
+            SyntheticBendDemo()
+        }
         benchSettings()
     }
 }

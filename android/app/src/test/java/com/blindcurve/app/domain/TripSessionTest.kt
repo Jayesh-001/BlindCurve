@@ -21,6 +21,22 @@ class TripSessionTest {
     private fun session(config: DiagnosticsConfig = DiagnosticsConfig()) =
         TripSession({ clock }, { wall }, config)
 
+    @Test fun syntheticTripReservesOwnershipWithoutSubscribingToGps() = runBlocking {
+        val session = session()
+        val id = checkNotNull(session.requestStart(synthetic = true))
+        assertNull(session.requestStart())
+        assertTrue(session.promoted(id))
+        assertFalse(session.state.value.gps.active)
+        session.track(id, LocationAccess.PRECISE, object : LocationTracker {
+            override fun observations(access: LocationAccess, intervalMillis: Long) =
+                error("Synthetic trip accessed GPS")
+        })
+        session.requestStop(id)
+        session.finish(id, TripEndReason.SERVICE_STOPPED)
+        assertNotNull(session.requestStart())
+        assertFalse(session.state.value.synthetic)
+    }
+
     @Test fun reservesOneStartAndDoesNotClaimTrackingBeforePromotion() {
         val session = session()
         val id = checkNotNull(session.requestStart())

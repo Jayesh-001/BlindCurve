@@ -190,6 +190,16 @@ class PeerEvidence:
         self._sample = None
         return None
 
+    def current_window(self, now_ms: int):
+        """Return the admitted sample with its trusted receiver-local time bounds."""
+        sample = self.current(now_ms)
+        if sample is None:
+            return None
+        return (sample, sample.capture_ms + self._mapping.offset_lo_ms,
+                sample.capture_ms + self._mapping.offset_hi_ms,
+                min(self._authority_end_ms, self._mapping.expires_local_ms,
+                    sample.expires_ms + self._mapping.offset_lo_ms))
+
     def disconnected(self) -> None:
         self._sample = None
 

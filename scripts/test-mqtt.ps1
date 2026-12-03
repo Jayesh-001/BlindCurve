@@ -62,7 +62,7 @@ try {
     }
     $reportPath = Join-Path $TestRoot 'backend/target/failsafe-reports/TEST-com.blindcurve.backend.MqttBenchAcceptance.xml'
     $started = [DateTime]::UtcNow
-    $goals = if ($BenchOnly) { @('test-compile', 'failsafe:integration-test', 'failsafe:verify') } else { @('verify') }
+    [string[]]$goals = if ($BenchOnly) { @('test-compile', 'failsafe:integration-test', 'failsafe:verify') } else { @('verify') }
     Invoke-TestMaven -Jdk $jdk -MavenArguments ($goals + '-Dit.test=MqttBenchAcceptance') `
         -Repository $MavenRepository -Offline:$Offline
     $report = Get-Item -LiteralPath $reportPath -ErrorAction SilentlyContinue

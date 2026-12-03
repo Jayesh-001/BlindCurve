@@ -113,7 +113,8 @@ class MainActivity : ComponentActivity() {
                 mqttBench = backend.mqttBench,
                 debugDemoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
                 tripNotificationsVisible = tripNotificationsVisible,
-                startTrip = ::startTrip,
+                startTrip = { startTrip() },
+                startSyntheticTrip = { startTrip(synthetic = true) },
                 endTrip = TripRuntime::stop,
                 startDiagnostics = ::startDiagnostics,
                 stopDiagnostics = diagnostics::stop,
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         resumed = false
         diagnostics.stop()
+        if (TripRuntime.session.state.value.synthetic) TripRuntime.stop()
         super.onPause()
     }
 
@@ -170,7 +172,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startTrip() {
+    private fun startTrip(synthetic: Boolean = false) {
         if (!resumed || TripRuntime.session.state.value.ownsLocation) return
         refreshLocationAccess()
         if (!locationAccess.canTrack) {
@@ -186,7 +188,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         startAfterPermission = false
-        TripRuntime.start(this)
+        TripRuntime.start(this, synthetic)
     }
 
     private fun refreshTripNotificationAccess() {
