@@ -33,6 +33,33 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Check Android runner resources before SDK installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          diagnostics="$RUNNER_TEMP/blindcurve-android-ci"
+          mkdir -p "$diagnostics"
+          exec > >(tee "$diagnostics/runner-preflight.log") 2>&1
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+          free -m
+          printf 'Available CPU cores: %s\n' "$(nproc)"
+
+          available_mib=$(df -BM --output=avail "$RUNNER_TEMP" | awk 'NR == 2 { sub(/M$/, "", $1); print $1 }')
+          if (( available_mib < 8192 )); then
+            # Reclaim optional language toolchains on the hosted VM only.
+            for directory in /opt/ghc /usr/local/.ghcup /usr/share/swift; do
+              if [[ -d "$directory" && ! -L "$directory" ]]; then
+                printf 'Removing unused runner toolchain %s\n' "$directory"
+                sudo rm -rf --one-file-system -- "$directory"
+              fi
+            done
+            df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+            available_mib=$(df -BM --output=avail "$RUNNER_TEMP" | awk 'NR == 2 { sub(/M$/, "", $1); print $1 }')
+          fi
+          if (( available_mib < 8192 )); then
+            echo "::error::At least 8192 MiB is required before SDK installation; ${available_mib} MiB is available."
+            exit 1
+          fi
       - name: Set up Android SDK command-line tools
         shell: bash
         run: |
@@ -47,6 +74,7 @@ jobs:
           unzip -q "$archive" -d "$download_dir"
           mkdir -p "$sdk_root/cmdline-tools"
           mv "$download_dir/cmdline-tools" "$sdk_root/cmdline-tools/latest"
+          rm -- "$archive"
 
           export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
           tools_bin="$ANDROID_HOME/cmdline-tools/latest/bin"
@@ -107,16 +135,20 @@ jobs:
           avd_name=blindcurve-ci
           avd_dir="$ANDROID_AVD_HOME/$avd_name.avd"
           serial=emulator-5554
-          log="$RUNNER_TEMP/emulator.log"
+          diagnostics="$RUNNER_TEMP/blindcurve-android-ci"
+          log="$diagnostics/emulator.log"
           emulator_pid=''
           cleanup() {
             local result=$?
+            df -h "$ANDROID_AVD_HOME" "$GITHUB_WORKSPACE" > "$diagnostics/disk-after.log" || true
+            free -m > "$diagnostics/memory-after.log" || true
             if (( result != 0 )); then
               printf 'AVD registry: %s\n' "$ANDROID_AVD_HOME"
               ls -la "$ANDROID_AVD_HOME" || true
               if [[ -f "$log" ]]; then
-                tail -n 100 "$log"
-                timeout 5s "$adb" devices -l || true
+                tail -n 100 "$log" || true
+                timeout 5s "$adb" devices -l > "$diagnostics/adb-devices.log" 2>&1 || true
+                timeout 5s "$adb" -s "$serial" logcat -d -t 500 > "$diagnostics/logcat.log" 2>&1 || true
               fi
             fi
             if [[ -n "$emulator_pid" ]] && kill -0 "$emulator_pid" 2>/dev/null; then
@@ -135,7 +167,25 @@ jobs:
             exit 1
           fi
 
-          "$emulator" -avd "$avd_name" -port 5554 -accel on -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader > "$log" 2>&1 &
+          config="$avd_dir/config.ini"
+          sed -i -E '/^[[:space:]]*(disk\.dataPartition\.size|hw\.ramSize|hw\.cpu\.ncore)[[:space:]]*=/d' "$config"
+          printf '\ndisk.dataPartition.size=2048M\nhw.ramSize=2048\nhw.cpu.ncore=2\n' >> "$config"
+          grep -Fx 'disk.dataPartition.size=2048M' "$config"
+          grep -Fx 'hw.ramSize=2048' "$config"
+          grep -Fx 'hw.cpu.ncore=2' "$config"
+          cp "$config" "$diagnostics/avd-config.ini"
+
+          df -h "$avd_dir" "$GITHUB_WORKSPACE" | tee "$diagnostics/disk-before-boot.log"
+          free -m | tee "$diagnostics/memory-before-boot.log"
+          available_mib=$(df -BM --output=avail "$avd_dir" | awk 'NR == 2 { sub(/M$/, "", $1); print $1 }')
+          available_memory_mib=$(free -m | awk '$1 == "Mem:" { print $7 }')
+          if (( available_mib < 4096 || available_memory_mib < 4096 || $(nproc) < 2 )); then
+            echo '::error::Emulator startup requires 4096 MiB free disk, 4096 MiB available RAM and two CPU cores.'
+            exit 1
+          fi
+
+          "$emulator" -avd "$avd_name" -port 5554 -accel on -no-window -no-snapshot -no-metrics \
+            -noaudio -no-boot-anim -gpu swiftshader > "$log" 2>&1 &
           emulator_pid=$!
           deadline=$((SECONDS + 180))
           while true; do
@@ -155,7 +205,26 @@ jobs:
             fi
             sleep 2
           done
-          pwsh -NoProfile -File ./scripts/test-android-device.ps1 -DeviceSerial "$serial" -RequireDevice
+          userdata=$(timeout 10s "$adb" -s "$serial" shell df -k /data | tr -d '\r')
+          printf '%s\n' "$userdata" | tee "$diagnostics/userdata.log"
+          # Filesystem metadata accounts for the difference between the partition and usable capacity.
+          if ! awk '$NF == "/data" && $2 >= 1536 * 1024 && $2 <= 2048 * 1024 { found = 1 } END { exit !found }' <<< "$userdata"; then
+            echo '::error::Guest /data capacity is outside the expected range for a 2048 MiB partition.'
+            exit 1
+          fi
+          timeout 10m pwsh -NoProfile -File ./scripts/test-android-device.ps1 -DeviceSerial "$serial" -RequireDevice \
+            2>&1 | tee "$diagnostics/instrumentation.log"
+      - name: Upload Android diagnostics and test reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-ci-diagnostics
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/blindcurve-android-ci/
+            android/app/build/test-results/testDebugUnitTest/
+            android/app/build/reports/lint-results-debug.*
 
   simulation:
     runs-on: ubuntu-24.04
