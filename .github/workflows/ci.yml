@@ -33,9 +33,54 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Set up Android SDK command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="$RUNNER_TEMP/android-sdk"
+          download_dir=$(mktemp -d "$RUNNER_TEMP/android-command-line.XXXXXX")
+          archive="$download_dir/command-line-tools.zip"
+          # Pinned Linux archive and checksum from the Android Studio download page.
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$archive" https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+          printf '%s  %s\n' '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583' "$archive" | sha256sum --check
+          unzip -q "$archive" -d "$download_dir"
+          mkdir -p "$sdk_root/cmdline-tools"
+          mv "$download_dir/cmdline-tools" "$sdk_root/cmdline-tools/latest"
+
+          export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
+          tools_bin="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export PATH="$tools_bin:$PATH"
+          test "$(command -v sdkmanager)" = "$tools_bin/sdkmanager"
+          sdkmanager --sdk_root="$ANDROID_HOME" --version
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$ANDROID_HOME" "$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          printf '%s\n' "$tools_bin" "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
       - name: Install Android SDK platform and build tools
         shell: bash
-        run: sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-37.0' 'build-tools;36.0.0'
+        run: |
+          set -euo pipefail
+          sdk=("$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME")
+          packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64')
+          catalog="$RUNNER_TEMP/android-sdk-packages.txt"
+          "${sdk[@]}" --list --channel=0 > "$catalog"
+          for package in "${packages[@]}"; do
+            if ! awk -F '|' -v package="$package" '
+              { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); if ($1 == package) found = 1 }
+              END { exit !found }
+            ' "$catalog"; then
+              echo "::error::Android SDK package is missing from the stable catalog: $package"
+              exit 1
+            fi
+          done
+
+          # sdkmanager's status matters here; yes may receive SIGPIPE when the prompts finish.
+          (set +o pipefail; yes | "${sdk[@]}" --licenses)
+          "${sdk[@]}" --install --channel=0 "${packages[@]}" </dev/null
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          test -f "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/source.properties"
       - name: Build debug APK, run JVM tests and lint
         shell: pwsh
         run: ./scripts/test-android.ps1
@@ -43,15 +88,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -c /dev/kvm
-          sudo setfacl -m "u:$USER:rw" /dev/kvm
-          sdkmanager --sdk_root="$ANDROID_HOME" 'system-images;android-35;google_apis;x86_64'
+          if [[ "$(uname -m)" != x86_64 || ! -c /dev/kvm ]]; then
+            echo '::error::Android instrumentation requires an x86_64 runner with /dev/kvm.'
+            exit 1
+          fi
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          emulator -accel-check
+
           printf 'no\n' | avdmanager create avd --name blindcurve-ci --package 'system-images;android-35;google_apis;x86_64'
-          emulator -avd blindcurve-ci -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'adb emu kill || true' EXIT
-          timeout 180 adb wait-for-device
-          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
-          pwsh -NoProfile -File ./scripts/test-android-device.ps1 -RequireDevice
+          serial=emulator-5554
+          log="$RUNNER_TEMP/emulator.log"
+          emulator -avd blindcurve-ci -port 5554 -accel on -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader > "$log" 2>&1 &
+          cleanup() {
+            result=$?
+            adb -s "$serial" emu kill >/dev/null 2>&1 || true
+            if (( result != 0 )); then tail -n 100 "$log"; fi
+          }
+          trap cleanup EXIT
+          timeout 180 adb -s "$serial" wait-for-device
+          timeout 180 bash -c 'until [[ $(adb -s "$1" shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done' _ "$serial"
+          pwsh -NoProfile -File ./scripts/test-android-device.ps1 -DeviceSerial "$serial" -RequireDevice
 
   simulation:
     runs-on: ubuntu-24.04
