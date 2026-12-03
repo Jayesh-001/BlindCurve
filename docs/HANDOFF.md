@@ -112,6 +112,14 @@ In a debug APK with location permission granted and device location enabled, rem
 
 Keep D18, data privacy, synthetic/live isolation and offline bend advice independent of MQTT. Live signed admission still requires an independently verified geometry and clock mapping, motion-quality provenance and safety approval. Revocation, logout and disconnect clear any actual Phase 4A transport grant through its existing path. The offline fixture belongs to no account or broker session and is discarded when its synthetic trip ends. Handset and real-road validation remain separate. Do not start Phase 4C.
 
+## Phase 4C checkpoint and Phase 5A handoff
+
+Phase 4B software acceptance is closed with 213 distinct passes. Operator registration and connectivity succeeded. Physical audible playback was deferred because the emulator reported offline speech unavailable.
+
+Phase 4C adds deterministic synthetic application-layer delay, loss, duplicates, reordering and interruption, noisy GPS and bounded clock skew with revocation. Android diagnostics keep MQTT transport states separate from synthetic peer age and rejected/expired counts. The live path sends no GPS. See [performance results](PERFORMANCE_RESULTS.md) for synthetic evidence and measurement scope. Use `./test-all.ps1 -Phase4C -DeviceSerial emulator-5554 -RequireDevice` for the full operator run, including registration, broker timing and the emulator provider fixture. Inspect the transcript and actual reports before closing acceptance.
+
+Phase 5A awaits explicit authorization. Its planned scope is read-only Google Maps visualization, current location and recenter behavior. Start from the approved map presentation specification and current Android UI; verify key restrictions and renderer failure behavior separately. Preserve existing permission flows, single GPS ownership, guest mode, MQTT privacy, D18 and the offline advisory path. Routing, P2P, deployment and field trials require their own authorization.
+
 ## Remaining limitations and evidence gates
 
 | Boundary | What remains to establish |

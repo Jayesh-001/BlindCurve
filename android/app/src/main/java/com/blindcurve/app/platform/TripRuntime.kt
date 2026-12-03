@@ -12,6 +12,7 @@ import com.blindcurve.app.domain.TripEndReason
 import com.blindcurve.app.domain.TripSession
 import com.blindcurve.app.domain.bend.WarningView
 import com.blindcurve.app.domain.encounter.Encounter
+import com.blindcurve.app.domain.encounter.PeerDiagnostics
 import com.blindcurve.app.domain.encounter.SignedBenchPeer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ internal object TripRuntime {
     val session = TripSession(SystemClock::elapsedRealtimeNanos, System::currentTimeMillis)
     val warnings = MutableStateFlow(WarningView())
     val syntheticEncounter = MutableStateFlow<Encounter?>(null)
+    val syntheticPeerDiagnostics = MutableStateFlow<PeerDiagnostics?>(null)
     private val diagnosticsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var diagnosticsSession: DiagnosticsSession? = null
     private var adapter: AndroidLocationTracker? = null

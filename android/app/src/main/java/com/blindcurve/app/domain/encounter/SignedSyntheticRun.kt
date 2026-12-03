@@ -31,6 +31,8 @@ internal class SignedSyntheticRun(lines: List<String>, private val start: Long) 
         closed = true
         peer.disconnected()
     }
+
+    fun diagnostics(now: Long): PeerDiagnostics = peer.diagnostics(now)
 }
 
 /** One onset per isolated run. A driver trip never creates this controller. */

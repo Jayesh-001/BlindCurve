@@ -46,3 +46,18 @@ def test_shared_android_wire_fixture_matches_python_admission():
     assert adapter.track(1900) is not None
     assert adapter.accept(evidence.topic, lines[9].encode(), 2100)
     assert adapter.track(2100) is None
+
+def test_braking_to_stop_or_direction_reversal_withdraws_current_moving_evidence():
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "scenarios" / "signed-encounter" / "phase4b-wire.txt"
+    lines = path.read_bytes().splitlines()
+    key = Ed25519PrivateKey.from_private_bytes(bytes(range(32))).public_key()
+    for changed in lines[10:12]:
+        gate = PeerEvidence("a"*32, "b"*32, "c"*32, key, ClockMapping(1, 0, 0, 5000), 5000)
+        peer = SignedBenchPeer(gate)
+        assert peer.accept(gate.topic, lines[7], 1000)
+        assert peer.accept(gate.topic, lines[8], 1900)
+        assert peer.track(1900) is not None
+        assert peer.accept(gate.topic, changed, 2100)
+        assert peer.track(2100) is None

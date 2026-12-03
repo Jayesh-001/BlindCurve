@@ -254,6 +254,7 @@ class TripTrackingService : Service() {
                         while (eligible() && SystemClock.elapsedRealtime() < start + 2300) {
                             val result = run.at(SystemClock.elapsedRealtime())
                             TripRuntime.syntheticEncounter.value = result
+                            TripRuntime.syntheticPeerDiagnostics.value = run.diagnostics(SystemClock.elapsedRealtime())
                             cue.update {
                                 eligible() && run.at(SystemClock.elapsedRealtime()).kind == EncounterKind.ONCOMING
                             }
@@ -274,6 +275,7 @@ class TripTrackingService : Service() {
             } finally {
                 if (session.state.value.id == id) {
                     TripRuntime.syntheticEncounter.value = null
+                    TripRuntime.syntheticPeerDiagnostics.value = null
                     session.requestStop(id, if (locationEligible()) TripEndReason.USER else TripEndReason.PERMISSION_REVOKED)
                 }
                 stopSelf()

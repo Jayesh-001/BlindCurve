@@ -20,6 +20,7 @@ internal fun SyntheticEncounterDemo(trip: TripState, start: () -> Unit, stop: ()
         return
     }
     val encounter by TripRuntime.syntheticEncounter.collectAsStateWithLifecycle()
+    val peer by TripRuntime.syntheticPeerDiagnostics.collectAsStateWithLifecycle()
     if (!trip.ownsLocation) {
         TextButton(onClick = start) { Text("Run signed synthetic encounter") }
         return
@@ -30,5 +31,12 @@ internal fun SyntheticEncounterDemo(trip: TripState, start: () -> Unit, stop: ()
         Text("Synthetic advisory active. Possible encounter in ${(result.time * 1000).roundToInt()} ms at station ${result.station.roundToInt()} m.")
     } else {
         Text("Synthetic peer evidence unknown.")
+    }
+    peer?.let {
+        Text("Synthetic replay · clock interval ${it.clockWidthMs} ms · rejected ${it.rejected} · expired ${it.expired}")
+        val age = it.upperAgeMs
+        if (age != null && result?.let { SystemClock.elapsedRealtime() < it.expires } == true) {
+            Text("Peer acquisition age at sample: at most $age ms")
+        }
     }
 }

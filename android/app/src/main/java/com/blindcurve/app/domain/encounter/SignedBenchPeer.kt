@@ -8,6 +8,7 @@ import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 internal data class BenchClock(val version: Long, val lowOffset: Long, val highOffset: Long, val expiry: Long)
+internal data class PeerDiagnostics(val upperAgeMs: Long?, val clockWidthMs: Long, val rejected: Int, val expired: Int)
 
 /** Single-owner admission for a privately provisioned synthetic peer. Never accepts live location. */
 internal class SignedBenchPeer(
@@ -27,6 +28,8 @@ internal class SignedBenchPeer(
     private var capture = -1L
     private var lastNow = -1L
     private var retired = false
+    private var rejected = 0
+    private var expired = 0
 
     init {
         require(listOf(local, peer, scope).all { id.matches(it) } && local != peer)
@@ -44,16 +47,24 @@ internal class SignedBenchPeer(
     }
 
     fun accept(incomingTopic: String, bytes: ByteArray, now: Long): Boolean {
+        val admitted = admit(incomingTopic, bytes, now)
+        if (!admitted && rejected < Int.MAX_VALUE) rejected++
+        return admitted
+    }
+
+    private fun admit(incomingTopic: String, bytes: ByteArray, now: Long): Boolean {
         if (!operational(now) || incomingTopic != topic || bytes.size !in 1..2048) return false
         val payload = parse(bytes) ?: return false
         if (payload.scope != scope || payload.origin != peer || payload.sequence <= sequence ||
             payload.capture <= capture || !fresh(payload, now)
         ) return false
         val last = history.lastOrNull()
-        if (payload.direction == null || payload.hi - payload.lo > 24000 ||
+        val moving = payload.direction != null && payload.hi - payload.lo <= 24000 &&
+            (payload.speed == null || payload.speed in 501..25000)
+        if (!moving ||
             last != null && (payload.capture - last.capture > 2000 || payload.direction != last.direction)
         ) history.clear()
-        if (payload.direction != null && payload.hi - payload.lo <= 24000) {
+        if (moving) {
             if (history.size == 32) history.removeFirst()
             history.addLast(payload)
         }
@@ -66,6 +77,7 @@ internal class SignedBenchPeer(
         if (!operational(now)) return null
         val last = history.lastOrNull() ?: return null
         if (!fresh(last, now)) {
+            if (expired < Int.MAX_VALUE) expired++
             disconnected()
             return null
         }
@@ -83,6 +95,12 @@ internal class SignedBenchPeer(
     }
 
     fun disconnected() = history.clear()
+
+    fun diagnostics(now: Long): PeerDiagnostics = PeerDiagnostics(
+        history.lastOrNull()?.takeIf { !retired && now >= lastNow && fresh(it, now) }
+            ?.let { now - (it.capture + clock.lowOffset) },
+        clock.highOffset - clock.lowOffset, rejected, expired,
+    )
 
     private fun deadline(sample: Sample) = minOf(authorityEnd, clock.expiry, sample.expiry + clock.lowOffset)
     private fun fresh(sample: Sample, now: Long): Boolean {
@@ -117,11 +135,11 @@ internal class SignedBenchPeer(
             expiry - acquired !in 1..2000 || lo < 0 || hi < lo || hi > (road.length * 1000).toLong()
         ) return null
         return Sample(fields.getValue("scope").removeSurrounding("\""), fields.getValue("origin").removeSurrounding("\""),
-            seq, acquired, expiry, lo, hi, number("direction")?.toInt())
+            seq, acquired, expiry, lo, hi, number("direction")?.toInt(), number("speed_milli_mps")?.toInt())
     }
 
     private data class Sample(val scope: String, val origin: String, val sequence: Long, val capture: Long,
-        val expiry: Long, val lo: Long, val hi: Long, val direction: Int?)
+        val expiry: Long, val lo: Long, val hi: Long, val direction: Int?, val speed: Int?)
 
     companion object {
         fun platformAvailable(): Boolean = try {

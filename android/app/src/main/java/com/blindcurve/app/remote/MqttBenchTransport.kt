@@ -3,12 +3,15 @@ package com.blindcurve.app.remote
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.random.Random
 
 internal enum class MqttBenchStatus(val label: String) {
     DISCONNECTED("MQTT disconnected"),
     CONNECTING("MQTT connecting"),
+    RECONNECTING("MQTT reconnecting"),
     AUTHENTICATED("MQTT authenticated"),
     UNAVAILABLE("MQTT unavailable"),
+    RETRY_LIMIT("MQTT retry limit reached"),
     EXPIRED("MQTT authorization expired or revoked"),
 }
 
@@ -50,6 +53,7 @@ internal class MqttBenchTransport(
     private val unixMillis: () -> Long,
     private val newLink: (BenchCredentials) -> BenchLink,
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    private val jitterMillis: (Long) -> Long = { Random.nextLong(it / 5 + 1) },
 ) {
     suspend fun run(
         credentials: BenchCredentials,
@@ -63,13 +67,27 @@ internal class MqttBenchTransport(
             publish(MqttBenchStatus.EXPIRED)
             return
         }
-        val deadline = monotonicMillis() + (credentials.expiresAt - wallNow)
-        fun validLease(): Boolean = unixMillis() in wallNow until credentials.expiresAt &&
-            monotonicMillis() < deadline
+        var lastTick = monotonicMillis()
+        var lastWall = wallNow
+        val deadline = lastTick + (credentials.expiresAt - wallNow)
+        var clockValid = lastTick >= 0 && deadline >= lastTick
+        fun validLease(): Boolean {
+            val tick = monotonicMillis()
+            val wall = unixMillis()
+            clockValid = clockValid && tick >= lastTick && wall >= lastWall
+            lastTick = tick
+            lastWall = wall
+            return clockValid && wall < credentials.expiresAt && tick < deadline
+        }
 
         var backoff = 250L
+        var attempts = 0
         while (allowed() && validLease()) {
-            publish(MqttBenchStatus.CONNECTING)
+            if (attempts >= MAX_ATTEMPTS) {
+                publish(MqttBenchStatus.RETRY_LIMIT)
+                return
+            }
+            publish(if (attempts++ == 0) MqttBenchStatus.CONNECTING else MqttBenchStatus.RECONNECTING)
             try {
                 newLink(credentials).use { link ->
                     val timeout = minOf(CONNECT_MILLIS, deadline - monotonicMillis())
@@ -92,9 +110,10 @@ internal class MqttBenchTransport(
             } catch (_: IOException) {
                 // No subscriptions or retained observations survive this connection.
             }
-            if (allowed() && validLease()) {
+            if (allowed() && validLease() && attempts < MAX_ATTEMPTS) {
                 publish(MqttBenchStatus.UNAVAILABLE)
-                pause(minOf(backoff, (deadline - monotonicMillis()).coerceAtLeast(1)))
+                val spread = jitterMillis(backoff).coerceIn(0, backoff / 5)
+                pause(minOf(backoff + spread, 4000, (deadline - monotonicMillis()).coerceAtLeast(1)))
                 backoff = (backoff * 2).coerceAtMost(4_000)
             }
         }
@@ -104,5 +123,6 @@ internal class MqttBenchTransport(
     private companion object {
         const val MAX_LEASE_MILLIS = 120_000L
         const val CONNECT_MILLIS = 6_000L
+        const val MAX_ATTEMPTS = 12
     }
 }

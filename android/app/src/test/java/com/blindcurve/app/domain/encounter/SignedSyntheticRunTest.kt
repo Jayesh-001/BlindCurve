@@ -44,6 +44,26 @@ class SignedSyntheticRunTest {
     }
 
     @Test
+    fun signedStopOrReversalClearsEvidenceAndFreshnessDiagnostics() {
+        val lines = fixture()
+        val road = EncounterRoad(lines[3], lines[1], lines[4].toDouble(), 120.0, 214.0)
+        for ((index, changed) in lines.subList(10, 12).withIndex()) {
+            val peer = SignedBenchPeer("a".repeat(32), "b".repeat(32), "c".repeat(32),
+                lines[0], road, lines[2], BenchClock(1, -8, 8, 5000), 5000)
+            assertTrue(peer.accept(peer.topic, lines[7].toByteArray(), 1000))
+            assertTrue(peer.accept(peer.topic, lines[8].toByteArray(), 1900))
+            assertNotNull(peer.track(1900))
+            assertEquals(8L, peer.diagnostics(1900).upperAgeMs)
+            assertEquals(16L, peer.diagnostics(1900).clockWidthMs)
+            assertTrue(peer.accept(peer.topic, changed.toByteArray(), 2100))
+            assertNull(peer.track(2100))
+            // A reversal retains one fresh fix for reacquisition, yet supplies no qualified track.
+            if (index == 0) assertNull(peer.diagnostics(2100).upperAgeMs)
+            else assertEquals(8L, peer.diagnostics(2100).upperAgeMs)
+        }
+    }
+
+    @Test
     fun audioRechecksEligibilityAtOnsetAndStopsAfterOneSubmission() {
         val audio = FakeAudio()
         val cue = SyntheticEncounterCue(audio)

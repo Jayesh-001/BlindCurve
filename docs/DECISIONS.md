@@ -40,3 +40,6 @@ The operator provisionally accepted D03-D04, synthetic geometry, road-relative e
 
 - D21. Evaluate a common-time witness across signed-motion reachability bounds on one compatible branch. Partition by braking stops, speed caps and endpoint-polynomial roots. Near numerical ambiguity yields unknown when no valid witness is found. The displayed time and station are a possible envelope witness, and closing speed is a midpoint diagnostic.
 - D22. Keep Android's encounter demo local, visual and synthetic. Use Phase 4A verified signed observations only in the synthetic Python adapter. Wire v1 does not independently establish live branch identity, motion quality or physical calibration. Live peer use and audio onset remain gated.
+
+- D23. Bound automatic MQTT retries to 12 attempts per lease with capped exponential delay and positive jitter. An observed monotonic or wall-clock rollback retires the lease. Recovery establishes a fresh connection with no buffered observation replay.
+- D24. Apply impairments in a seeded synthetic replay and measure local broker behavior separately. Use causal station-set continuity before authorizing synthetic motion. Point speed in signed v1 can veto moving eligibility but cannot establish motion or stationary confidence by itself.

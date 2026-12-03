@@ -10,11 +10,11 @@ param(
     [switch]$RequireDevice,
     [switch]$EnvironmentAndPythonOnly,
     [Alias('Phase4B')][switch]$Phase4A,
+    [switch]$Phase4C,
     [switch]$Phase4ATargeted
 )
 
-if (($Phase4A -and ($EnvironmentAndPythonOnly -or $Phase4ATargeted)) -or
-    ($Phase4ATargeted -and $EnvironmentAndPythonOnly)) {
+if (@($Phase4A, $Phase4C, $Phase4ATargeted, $EnvironmentAndPythonOnly | Where-Object { $_.IsPresent }).Count -gt 1) {
     throw 'Choose one regression mode.'
 }
 
@@ -41,10 +41,15 @@ if ($EnvironmentAndPythonOnly) {
         'Python simulation' = $checks['Python simulation']
     }
 }
-if ($Phase4A) {
+if ($Phase4A -or $Phase4C) {
     $checks['Signed synthetic MQTT bench'] = {
         & "$scripts/test-mqtt.ps1" -JdkPath $BackendJdkPath -PythonPath $PythonPath `
             -MavenRepository $MavenRepository -Offline:$MavenOffline
+    }
+}
+if ($Phase4C) {
+    $checks['Synthetic resilience benchmark'] = {
+        & "$scripts/test-resilience.ps1" -PythonPath $PythonPath
     }
 }
 if ($Phase4ATargeted) {

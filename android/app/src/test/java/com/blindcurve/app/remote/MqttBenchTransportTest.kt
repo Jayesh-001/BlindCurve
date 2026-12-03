@@ -107,7 +107,7 @@ class MqttBenchTransportTest {
         val transport = MqttBenchTransport({ 0 }, { WALL_START }, {
             val online = links.size == 6
             Link(connectAction = { if (!online) throw BenchUnavailable() }).also(links::add)
-        }, pause = {
+        }, jitterMillis = { 0 }, pause = {
             pauses.add(it)
             if (states.last() == MqttBenchStatus.AUTHENTICATED) eligible = false
         })
@@ -116,6 +116,29 @@ class MqttBenchTransportTest {
         assertEquals(6, states.count { it == MqttBenchStatus.UNAVAILABLE })
         assertEquals(7, links.size)
         assertTrue(links.all { it.closed })
+    }
+
+    @Test
+    fun constantClockCannotPermitUnboundedRetries() = runBlocking {
+        var opened = 0
+        val states = mutableListOf<MqttBenchStatus>()
+        MqttBenchTransport({ 0 }, { WALL_START }, {
+            opened++
+            Link { throw BenchUnavailable() }
+        }, pause = {}).run(credentials(), { true }, states::add)
+        assertEquals(12, opened)
+        assertEquals(MqttBenchStatus.RETRY_LIMIT, states.last())
+    }
+
+    @Test
+    fun elapsedClockRollbackRetiresTransportBeforeRetry() = runBlocking {
+        var tick = 20L
+        val link = Link()
+        val states = mutableListOf<MqttBenchStatus>()
+        MqttBenchTransport({ tick }, { WALL_START }, { link }, pause = { tick-- })
+            .run(credentials(), { true }, states::add)
+        assertEquals(MqttBenchStatus.EXPIRED, states.last())
+        assertTrue(link.closed)
     }
 
     @Test(expected = IllegalArgumentException::class)

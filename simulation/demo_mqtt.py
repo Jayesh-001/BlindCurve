@@ -360,6 +360,7 @@ def main():
         link_a.publish(a_topic, signed_observation(before_outage, keys[0]))
         pump(lambda: link_b.accepted == 1, link_a, link_b)
         assert evidence[1].current(now_ms()) == before_outage
+        restart_started = None
         if args.disposable_broker:
             print(f"Stopping disposable broker on {HOST}:{broker_port}", flush=True)
             broker_command("stop", "--time", "2", args.disposable_broker)
@@ -370,6 +371,7 @@ def main():
                 pass
             else:
                 raise RuntimeError("MQTT unexpectedly connected during a disposable broker outage")
+            restart_started = time.perf_counter_ns()
             broker_command("start", args.disposable_broker)
             broker_port = restarted_broker_port(args.disposable_broker, tls)
         else:
@@ -378,6 +380,10 @@ def main():
         assert evidence[1].current(now_ms()) is None
         link_b = connect(b, evidence[1])
         link_a = connect(a, evidence[0])
+        from simulation.resilience_bench import summary
+        if restart_started is not None:
+            recovery = (time.perf_counter_ns() - restart_started) / 1_000_000
+            print(f"Local Docker restart-to-two-subscriptions ms: {summary([recovery])}", flush=True)
         wait(0.22, link_a, link_b)
         assert link_b.received == 0, "Broker delivered a retained or queued observation"
         link_a.publish(a_topic, fresh(0, 3))
@@ -387,6 +393,17 @@ def main():
         link_a.publish(a_topic, fresh(0, 4))
         pump(lambda: link_b.accepted == 1, link_a, link_b)
         print("PASS reconnect, fresh-only delivery and no retained replay", flush=True)
+
+        deliveries_ms = []
+        for sequence in range(5, 13):
+            wait(0.22, link_a, link_b)
+            payload = fresh(0, sequence)
+            target = link_b.accepted + 1
+            sent = time.perf_counter_ns()
+            link_a.publish(a_topic, payload)
+            pump(lambda: link_b.accepted == target, link_a, link_b)
+            deliveries_ms.append((time.perf_counter_ns() - sent) / 1_000_000)
+        print(f"Local MQTT publish-to-admission observation ms: {summary(deliveries_ms)}", flush=True)
 
         assert evidence[1].current(now_ms()) is not None
         api.request("/auth/logout", "POST", {"refreshToken": second["refreshToken"]}, status=204)

@@ -14,11 +14,15 @@ class SignedBenchPeer:
         if not self._admission.accept(topic, payload, now):
             return False
         sample = self._admission.current(now)
-        if (sample.direction is None or sample.station_hi_mm - sample.station_lo_mm > 24_000
+        # Wire v1 carries a point speed, without a verified interval. It can veto motion only.
+        speed = sample.speed_milli_mps
+        moving = (sample.direction is not None and sample.station_hi_mm - sample.station_lo_mm <= 24_000
+                  and (speed is None or 500 < speed <= 25_000))
+        if (not moving
                 or self._history and (sample.direction != self._history[-1].direction
                                       or sample.capture_ms - self._history[-1].capture_ms > 2000)):
             self._history.clear()
-        if sample.direction is not None and sample.station_hi_mm - sample.station_lo_mm <= 24_000:
+        if moving:
             self._history.append(sample)
         return True
 
@@ -52,3 +56,7 @@ class SignedBenchPeer:
     def disconnected(self):
         self._history.clear()
         self._admission.disconnected()
+
+    def retire(self):
+        self._history.clear()
+        self._admission.retire()
