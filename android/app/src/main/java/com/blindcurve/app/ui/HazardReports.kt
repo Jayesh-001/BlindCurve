@@ -68,8 +68,14 @@ private data class ReportCapture(
     val id: String,
 ) {
     fun matchesSource(trip: TripState): Boolean =
-        if (tripId == null) !trip.ownsLocation else trip.tracking && trip.id == tripId
+        if (tripId == null) !trip.ownsLocation else trip.tracking && !trip.synthetic && trip.id == tripId
 }
+
+internal fun reportHasLocationSource(trip: TripState): Boolean =
+    !trip.ownsLocation || (!trip.synthetic && trip.tracking && trip.id != null)
+
+internal fun reportLocationSource(diagnostics: GpsDiagnostics, trip: TripState): GpsDiagnostics =
+    if (!trip.ownsLocation) diagnostics else if (reportHasLocationSource(trip)) trip.gps else GpsDiagnostics()
 
 private data class ReportDraft(val fix: LocationFix, val description: String)
 
@@ -173,7 +179,7 @@ private fun SignedInHazardReports(
 
     fun currentReportSource(active: ReportCapture, nowNanos: Long): GpsDiagnostics? {
         val currentTrip = latestTrip
-        val source = if (active.tripId == null) latestGps else currentTrip.gps
+        val source = reportLocationSource(latestGps, currentTrip)
         return source.takeIf {
             capture === active && hasCaptureAuthority() && active.matchesSource(currentTrip) &&
                 source.status != GpsStatus.PERMISSION_CHANGED && source.status != GpsStatus.DISABLED &&
@@ -184,18 +190,20 @@ private fun SignedInHazardReports(
     fun beginCapture(attestation: ReportAttestation) {
         if (capture != null || saving || !hasCaptureAuthority()) return
         val currentTrip = latestTrip
-        if (currentTrip.ownsLocation &&
-            (attestation == ReportAttestation.PARKED || !currentTrip.tracking || currentTrip.id == null)
-        ) return
+        if (!reportHasLocationSource(currentTrip)) {
+            captureMessage = "Wait for live trip location or end the synthetic demonstration."
+            return
+        }
         if (attestation == ReportAttestation.PARKED &&
-            latestGps.fix.crediblyMoving(SystemClock.elapsedRealtimeNanos())
+            (if (currentTrip.tracking) currentTrip.gps else latestGps).fix.crediblyMoving(SystemClock.elapsedRealtimeNanos())
         ) {
             captureMessage = "Movement detected. Report only when safely parked or as a passenger."
             return
         }
         val next = ReportCapture(
             attestation, currentTrip.id.takeIf { currentTrip.tracking },
-            SystemClock.elapsedRealtimeNanos(), UUID.randomUUID().toString(),
+            currentTrip.startedAtNanos?.takeIf { currentTrip.tracking } ?: SystemClock.elapsedRealtimeNanos(),
+            UUID.randomUUID().toString(),
         )
         captureMessage = null
         capture = next
@@ -212,7 +220,7 @@ private fun SignedInHazardReports(
             captureMessage = "Location capture stopped. Confirm your situation again to report."
             return
         }
-        val fix = source.reportFix(active, now)
+        val fix = source.reportFix(active.startedAtNanos, now)
         if (fix == null) {
             captureMessage = "Waiting for a fresh, precise location. Try again when it is available."
             return
@@ -230,7 +238,7 @@ private fun SignedInHazardReports(
         scope.launch {
             try {
                 val saveTime = SystemClock.elapsedRealtimeNanos()
-                if (currentReportSource(active, saveTime)?.reportFix(active, saveTime) == null ||
+                if (currentReportSource(active, saveTime)?.reportFix(active.startedAtNanos, saveTime) == null ||
                     !draft.fix.isFreshReportFix(saveTime)
                 ) {
                     captureMessage = "Location capture changed. Try again with a fresh location."
@@ -240,6 +248,7 @@ private fun SignedInHazardReports(
                     lease, active.id, draft.fix.position.latitude, draft.fix.position.longitude,
                     checkNotNull(draft.fix.horizontalAccuracyMeters).toDouble(),
                     checkNotNull(draft.fix.acquiredAtEpochMillis), draft.description,
+                    allowDemoPublication = true,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -274,7 +283,7 @@ private fun SignedInHazardReports(
     }
 
     val currentCapture = capture
-    val currentGps = if (currentCapture?.tripId == null) gps else trip.gps
+    val currentGps = reportLocationSource(gps, trip)
     val motionDetected = currentCapture?.attestation == ReportAttestation.PARKED &&
         currentGps.fix.crediblyMoving(SystemClock.elapsedRealtimeNanos())
     val nowNanos = SystemClock.elapsedRealtimeNanos()
@@ -293,7 +302,7 @@ private fun SignedInHazardReports(
             }
         }
     }
-    val canSave = gateOpen && currentGps.reportFix(currentCapture, nowNanos) != null
+    val canSave = gateOpen && currentCapture?.let { currentGps.reportFix(it.startedAtNanos, nowNanos) } != null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().imePadding(),
@@ -310,24 +319,27 @@ private fun SignedInHazardReports(
                         if (locationAccess != LocationAccess.PRECISE) {
                             Text("Enable precise location in Settings to capture a report.")
                         }
-                        if (trip.ownsLocation) {
-                            Text("Parked reporting requires an ended trip.")
-                        }
+                        if (trip.ownsLocation && !trip.tracking) Text("Wait for the trip location service to be ready.")
+                        if (trip.synthetic && trip.ownsLocation) Text("End the synthetic demonstration before reporting.")
                         Button(
                             onClick = { beginCapture(ReportAttestation.PARKED) },
-                            enabled = resumed && locationAccess == LocationAccess.PRECISE && !trip.ownsLocation,
+                            enabled = resumed && locationAccess == LocationAccess.PRECISE &&
+                                reportHasLocationSource(trip),
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("I’m safely parked") }
                         OutlinedButton(
                             onClick = { beginCapture(ReportAttestation.PASSENGER) },
                             enabled = resumed && locationAccess == LocationAccess.PRECISE &&
-                                (!trip.ownsLocation || trip.tracking),
+                                reportHasLocationSource(trip),
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("I’m a passenger") }
                     }
                     else -> {
+                        Text("When University Demo Mode is enabled, submitting shares these coordinates as an unverified marker for seven days. Your account and description stay private.")
                         ReportMessage(
                             if (canSave) "Fresh location available."
+                            else if (currentGps.status == GpsStatus.AVAILABLE && currentCapture?.tripId != null)
+                                "Waiting for a fresh, precise trip location."
                             else if (currentGps.status == GpsStatus.AVAILABLE) "Waiting for a fresh report location."
                             else currentGps.status.label(),
                         )
@@ -392,10 +404,10 @@ private fun LocationFix.isFreshReportFix(nowNanos: Long): Boolean =
     acquiredElapsedRealtimeNanos in 1..nowNanos &&
         nowNanos - acquiredElapsedRealtimeNanos <= MAX_REPORT_FIX_AGE_NANOS
 
-private fun GpsDiagnostics.reportFix(capture: ReportCapture, nowNanos: Long): LocationFix? =
+internal fun GpsDiagnostics.reportFix(earliestNanos: Long, nowNanos: Long): LocationFix? =
     fix?.takeIf {
         status == GpsStatus.AVAILABLE && active && it.isMock == false &&
-            it.isFreshReportFix(nowNanos) && it.acquiredElapsedRealtimeNanos >= capture.startedAtNanos &&
+            it.isFreshReportFix(nowNanos) && it.acquiredElapsedRealtimeNanos >= earliestNanos &&
             it.position.latitude in -90.0..90.0 && it.position.longitude in -180.0..180.0 &&
             it.horizontalAccuracyMeters?.let { accuracy -> accuracy in 0.001f..50f } == true &&
             it.acquiredAtEpochMillis?.let { epochMillis -> epochMillis > 0 } == true
@@ -423,6 +435,7 @@ private fun ReportHistoryEntry(report: LocalReport, refreshEnabled: Boolean, ref
                     "FAILED" -> "Submission failed"
                     "SUBMITTED" -> when (report.moderation) {
                         "PENDING" -> "Submitted · Awaiting review"
+                        "DEMO_SUBMITTED" -> "Submitted · Unverified demo report"
                         "UNDER_REVIEW" -> "Submitted · Under review"
                         "NEEDS_EVIDENCE" -> "Submitted · Needs evidence"
                         "REVIEWED" -> "Submitted · Reviewed"

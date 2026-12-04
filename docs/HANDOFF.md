@@ -1,8 +1,51 @@
-# BlindCurve operator handoff
+# Phadi Maps operator handoff
 
-**3 December 2026. Phase 4A software acceptance is closed.** See [the acceptance evidence](PROGRESS.md). Handset checks and real-road safety evidence remain open.
+## Current boundary — Application simplification
 
-Read the [current roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [Android setup guide](../android/README.md). The historical [Phase 0 specification](designs/phase-0/SPEC.md), [review dispositions](designs/phase-0/goldfish_review_report.md), [original review target](designs/phase-0/REVIEWED-SPEC.md), [specialist research](designs/phase-0/SPECIALISTS.md) and [source register](designs/phase-0/SOURCES.md) remain available. Reuse them when relevant.
+Phase 1 implementation is ready for operator acceptance. The [progress record](PROGRESS.md) contains current evidence. The [revised roadmap](ROADMAP.md) governs delivery and Phase 2 requires separate authorization.
+
+### Consolidated verification
+
+From normal Windows PowerShell in `D:\BlindCurve`, with Docker Desktop running and the Google Play emulator booted:
+
+```powershell
+.\test-all.ps1 -ApplicationSimplification -DeviceSerial emulator-5554 -RequireDevice
+```
+
+This runs backend unit and disposable PostGIS tests, Android build, JVM tests, lint and instrumentation, Python encounter/simulation tests and the signed MQTT protocol and broker checks. The transcript is written to `test-logs/`. The application-simplification run excludes the deferred regional suite and synthetic benchmarks.
+
+### Fresh installation and local backend
+
+Use the newly built keyed debug APK produced at `android/app/build/outputs/apk/debug/app-debug.apk`. The consolidated command installs the app and test APK on the selected emulator. To reinstall the app APK manually or on an already authorized USB device, substitute its ADB serial for `emulator-5554`. The debug app defaults to `http://127.0.0.1:8080`. Retain the existing restricted Maps, Places and server Routes configuration.
+
+```powershell
+adb -s emulator-5554 install -r -t .\android\app\build\outputs\apk\debug\app-debug.apk
+adb -s emulator-5554 reverse tcp:8080 tcp:8080
+```
+
+Stop the old local Spring process before launching the fresh package to pick up Flyway V10 and the marks endpoint. With the existing ignored backend `.env` and the repository as the working directory, start PostGIS with `docker compose -f .\backend\compose.yml --env-file .\backend\.env up -d db`, then start the new backend with `.\backend\start-backend.ps1`. Keep the university demo flag disabled for this walkthrough. Preserve the existing volume and use the normal local profile.
+
+### Stationary acceptance checklist
+
+1. Open Home, Search, Account and Settings. Check a guest plus signed-in accounts with ordinary and privileged roles. Confirm Account shows the same controls for each role. Check registration, sign-in, details and sign-out.
+2. Open Google Maps and verify tiles, attribution, current location and follow/recenter. Search Places, select a destination and calculate an authenticated route. Check distance, ETA and polyline. Pan and return from Search and Account to check the camera.
+3. Start and end a trip while stationary. Confirm the route stays visible, the notification ends, Settings reads the trip fix, and returning from Settings does not create a second GPS owner. Background and resume the app, then check permission changes. Check communication unavailable and traffic unknown.
+4. Open Mark blind curve from signed-in Home. Move a temporary map pin and verify coordinate preview. Confirm the preview alone cannot save. Enter an eligible independent coordinate and source reference, confirm, return Home and repeat under another account. Check only one marker appears and its label is informational. From a GPS-centered Home camera, change location permission with the marking screen open and check that reopening the map starts from the reset viewport.
+5. Check that general reporting, report history, admin controls and study overlays are absent. After an in-place upgrade, confirm no old report upload, hazard polling or broker activity. In a debug build, run the existing signed synthetic demonstration while stationary and verify the audio toggle, then return to Home with traffic unknown.
+
+### Phase 2 implementation handoff
+
+| Area | Reuse and remaining integration |
+| --- | --- |
+| Android transport | Reuse the debug Paho MQTT 5 adapter in `MqttBenchPlatform.kt`, `BenchLink`, `MqttBenchTransport` lease/retry supervision and consent/account fencing in `MqttBenchRuntime`. The current endpoint is loopback, the adapter discards received payloads and the interface has no publish or receive surface. Define an explicit scoped link for signed synthetic exchange and a foreground-trip lifecycle before connecting either device. |
+| Broker | Reuse `backend/docker/mqtt` and the Compose bench profile. Mosquitto already supports server TLS, exact topic ACLs, expiry and QoS 0 without retention or persistence. For a later LAN bench, supply an explicitly approved network binding, trusted CA, matching certificate SAN and firewall scope for both phones. |
+| Enrollment | Reuse the authenticated scopes, join and credentials endpoints in `MqttBenchController`, with enrollment/revocation handled by `MqttBenchEnrollment` and `MqttBenchLeases`. Existing Android enrollment is receive-only with at most 120 seconds of lease lifetime. Add per-phone scoped publishing identity, safe signing-key generation and storage, session revocation and explicit disclosure consent. |
+| Signed data | Reuse `SignedBenchPeer`, the existing signed fixtures and Python cross-checks. Connect synthetic receive callbacks to existing signature, exact scope, counterpart, freshness, clock and replay admission before exposing any observation. Keep link status separate from admitted peer evidence. |
+| Two-phone gap | No LAN endpoint or trusted LAN certificate is provisioned, no bidirectional phone publication is wired and no real handset timing calibration has been verified. Use synthetic telemetry for the integration bench. Phase 3 owns peer caching and predictor wiring. Phase 4 owns physical installation and Wi-Fi activation. D18 and live-road validation remain separate gates. |
+
+GitHub Desktop commit summary: `Simplify Phadi Maps navigation and add manual blind-curve marking`.
+
+## Historical handoff
 
 ## Phase 2A checkpoint
 
@@ -116,9 +159,17 @@ Keep D18, data privacy, synthetic/live isolation and offline bend advice indepen
 
 Phase 4B software acceptance is closed with 213 distinct passes. Operator registration and connectivity succeeded. Physical audible playback was deferred because the emulator reported offline speech unavailable.
 
-Phase 4C adds deterministic synthetic application-layer delay, loss, duplicates, reordering and interruption, noisy GPS and bounded clock skew with revocation. Android diagnostics keep MQTT transport states separate from synthetic peer age and rejected/expired counts. The live path sends no GPS. See [performance results](PERFORMANCE_RESULTS.md) for synthetic evidence and measurement scope. Use `./test-all.ps1 -Phase4C -DeviceSerial emulator-5554 -RequireDevice` for the full operator run, including registration, broker timing and the emulator provider fixture. Inspect the transcript and actual reports before closing acceptance.
+Phase 4C software acceptance is closed with 220 distinct passing tests across eight passing stages. The Android XML verifies 100 JVM tests. See [progress](PROGRESS.md) for the transcript and counts and [performance results](PERFORMANCE_RESULTS.md) for the operator measurements and sample sizes.
 
-Phase 5A awaits explicit authorization. Its planned scope is read-only Google Maps visualization, current location and recenter behavior. Start from the approved map presentation specification and current Android UI; verify key restrictions and renderer failure behavior separately. Preserve existing permission flows, single GPS ownership, guest mode, MQTT privacy, D18 and the offline advisory path. Routing, P2P, deployment and field trials require their own authorization.
+Phase 5A implements read-only Google Maps visualization using the existing location state. Follow the [setup and acceptance guide](PHASE-5A-MAPS.md) for the consolidated key-free regression and the separate keyed rendering checklist. Preserve single GPS ownership, D18, synthetic isolation, applicable deferred API checks, handset communication and physical audible playback. Routing, P2P, deployment and field trials require separate authorization.
+
+The operator resolved both failed Android stages in the Phase 5A transcript and verified the renamed APK, lint, Home branding, keyed tiles, attribution and the marker with 5.0 m reported accuracy. Launcher, account, notification and accessibility label checks remain unverified on-device. See the [manual map checklist](PHASE-5A-MAPS.md#interactive-rendering-verification) for open interaction, location, offline and H9 evidence.
+
+## Phase 5B handoff
+
+Implementation covers guest Places search and signed-in route preview using an explicitly authorized current fix. Review the [operator guide](PHASE-5B-ROUTING.md) for Cloud setup, quota controls, endpoint contract, consolidated verification and the keyed stationary checklist. Use the prior Maps key and dedicated Places and Routes keys. Neither the route nor contextual hazard pins qualify as advisory evidence.
+
+Collect the consolidated transcript, Android test and lint reports, and keyed evidence before closing Phase 5B. Keep D18, applicable deferred API checks, handset communication, physical audible playback, contractual review and real-road validation open. Phase 5C P2P work awaits separate authorization.
 
 ## Remaining limitations and evidence gates
 
@@ -135,3 +186,105 @@ The Phase 0 design ledger has no unresolved design blocker. The Phase 2D live-ro
 ### Registration follow-up
 
 Run `./scripts/test-registration.ps1` from the repository root in normal Windows PowerShell. Follow the [ADB reverse and debug registration instructions](../android/README.md#emulator-account-registration) for the live disposable-account check. Preserve the existing generic HTTP conflict response, BCrypt policy and auth throttling. The specific field that rejected the earlier operator submission remains unknown. This checkpoint leaves Phase 4B and D18 boundaries in force.
+
+### Phase 5B route integration follow-up
+
+The pre-correction eight-stage regression passed and the operator confirmed keyed Maps and Places behavior. The current correction addresses the remembered navigation state, route explanations and camera lifetime. See [progress](PROGRESS.md#phase-5b-navigation-correction). For the local keyed bench, the operator temporarily uses a Routes-API-only backend credential without an application restriction. Before deployment, use stable-egress IP restrictions or supported server-side OAuth and verify access controls. Keep backend/.env ignored.
+
+After the Android-only regression, open Home and start location display while stationary. Sign in, select a destination and return to Home. Confirm the camera and current fix, then select **Calculate from my location**. Verify a route polyline, distance and estimated travel time. Repeat sign-out and stale-fix checks without submitting another live route. Phase 5C remains unauthorized.
+
+### Replace the stale route backend
+
+The running port 8080 backend denied the disposable USER before route validation. The newly packaged backend on a separate port accepted the same probe and rejected the input at validation. Stop the old backend in its terminal and start the new packaged backend with the existing `backend/start-backend.ps1` launcher so it loads local settings. The fresh jar is under `backend/target`.
+
+From the repository root, use `.\scripts\test-route-authorization.ps1 -Live` for the single synthetic-coordinate keyed smoke check. The script checks authentication and admission first and prints only approved statuses, recognized codes and route measurements. Omit `-Live` for the zero-Google-call authorization check. Then verify the installed Android app draws the route and shows distance and ETA for a nearby destination. A locally configured key was confirmed by presence only. The deployment credential restrictions, D18, offline independence, physical device/audio and real-road acceptance gates remain open.
+
+### Phase 5B final verification handoff
+
+The new backend passed the live synthetic-coordinate probe, and the installed APK framed and rendered a signed-in route to Stanford University with distance and ETA. See [the evidence and test reconciliation](PROGRESS.md#phase-5b-keyed-verification-4-december-2026). Complete the affected REST and Android build, lint and targeted JVM checks in normal PowerShell with Docker running:
+
+```powershell
+& .\scripts\test-backend.ps1 -Mode Integration; $backendResult = $LASTEXITCODE; & .\android\gradlew.bat -p .\android :app:assembleDebug :app:lintDebug :app:testDebugUnitTest --tests com.blindcurve.app.ui.NavigationPreviewTest --tests com.blindcurve.app.remote.AccountSessionTest; if ($backendResult -ne 0 -or $LASTEXITCODE -ne 0) { throw 'Affected regression failed.' }
+```
+
+The live smoke has already passed. Manual hazard overlay provenance and expiry, account switching, offline recovery, renderer isolation and handset validation remain separate. Rotate the temporary Routes API key before deployment and restrict it by stable backend egress IP or use supported server-side OAuth.
+
+### Phase 5C preparation
+
+Phase 5C awaits explicit approval and remains experimental. Start with a stationary two-device bench using synthetic observations and the existing replaceable transport and evidence admission boundary. Compare candidate Android transports for API 26+ compatibility, permissions, hardware and Play services dependencies, internet independence, background behavior and provider terms. Document the device and OS support matrix before choosing a transport.
+
+Use opt-in session-scoped discovery with opaque identifiers. Define explicit pairing and peer confirmation, authenticated and encrypted session setup, capability negotiation, bounded retry and teardown on cancellation, permission loss, disconnect or session expiry. Reuse signed evidence identity, freshness, ordering, replay rejection and withdrawal across MQTT and P2P. Loss of discovery or transport leaves coverage unknown. D18 and synthetic/live isolation stay in force.
+
+Exercise two physical devices for discovery without internet, correct and incorrect peer identity, duplicate or stale messages, interruption, reconnection, clean teardown and evidence expiry. Keep handset communication, physical audible playback and real-road validation distinct. Live GPS sharing, deployment and road trials require separate authorization.
+
+### Superseding Phase 5B checkpoint — 4 December 2026
+
+Final-revision affected checks are present. Software acceptance is closed with 242 distinct cumulative passes. Skip the previous handoff regression and live smoke instructions for this revision. Carry forward the separate manual, D18 and physical checks in PROGRESS.md. Architecture review is authorized. Implementation of a successor milestone requires operator approval.
+
+### Architecture approval boundary
+
+The [regional architecture proposal](designs/regional-architecture.md), [proposed order](designs/regional-roadmap-proposed.md), [review findings](designs/regional-goldfish-review.md) and [next implementation prompt](designs/regional-pilot-prompt.md) are available for operator review. The proposed next milestone is the offline regional bend candidate pilot. Its real-corridor evidence gate is open. Deployment, P2P, road trials and implementation await their own approval.
+
+### Regional pilot handoff
+
+The local builder and prepared OSM pilot package are ready for operator inspection. See [runbook](../regional_bends/README.md), [measured results](REGIONAL-PILOT-RESULTS.md) and [independent implementation review](designs/regional-pilot-implementation-review.md). The regional pilot software passed its Python regression. The regional geometry gate is open. Review one connected directed itinerary against independently licensed evidence, including withheld spans and nearby alternatives. The proposed next milestone is the independent itinerary explorer after approval. Future route association, D18, P2P and deployment retain their own gates.
+
+### Google Maps First Prototype handoff
+
+Implementation and focused JVM checks are complete. The normal Gradle build and lint, targeted PostGIS cases, installation and stationary rendering rehearsal remain for acceptance. Use the [demo operator guide](GOOGLE-DEMO-OPERATOR.md) for the single verification command, install commands and short checklist. The pinned OSM sample is independent of the Google route and available as an offline schematic. Keep the existing builder available and pause geographic expansion. After acceptance, seek separate authorization for the experimental stationary two-handset P2P bench. See Phase 5C preparation for session-scoped discovery, consent and evidence requirements.
+
+### Active-trip map verification handoff
+
+The map camera, retained independent study layer and stationary debug controls have focused JVM evidence. Run the single targeted Gradle command in the [operator guide](ACTIVE-TRIP-MAP-OPERATOR.md), install the fresh APK, and verify the stationary start/end, gesture lock, route lifecycle, account/provenance and offline controls on the emulator. The separate synthetic procedure uses the existing signed replay and does not start live GPS. An emulator without a supported offline voice can verify visual activation and expiry only. D18, physical audible playback, real roads, P2P and deployment retain separate acceptance or approval requirements.
+
+### Revised interaction and admin hazard handoff
+
+The stationary-only map checklist is superseded. The [updated operator guide](ACTIVE-TRIP-MAP-OPERATOR.md) supplies the consolidated affected regression, V6 restart and APK installation steps, development admin provisioning link, and the live-trip reporting and informational pin checklist. Complete the Android, disposable PostGIS and stationary app acceptance on this revision before closing software acceptance. D18, handset audio and road-validation gates remain open. P2P and deployment remain separate.
+
+### Admin map and community moderation handoff
+
+The latest [operator guide](ACTIVE-TRIP-MAP-OPERATOR.md) supersedes the coordinate-grid checklist. Run the consolidated command with the device serial for the keyed-free camera instrumentation, restart the existing backend, then verify the three admin sections and Google rendering on the fresh APK. Enter test draft coordinates independently of Maps. Exercise review with a separate reporter account and verify UNKNOWN warning coverage remains outside administrator workflows. Validate a real foreground trip report and offline retry without adding a second GPS owner. Full Android, PostGIS and keyed rendering acceptance remain open.
+
+## Unified moderation checkpoint
+
+Run the [consolidated regression and fresh APK procedure](ACTIVE-TRIP-MAP-OPERATOR.md) before software acceptance. The earlier seven operator-reported PostGIS passes cover the preceding dashboard. This checkout adds V7 and an eighth affected integration case. Restart the local backend against the existing database, confirm Flyway V7, and verify the full stationary workflow with disposable test accounts.
+
+From **Reports**, an ADMIN directly approves or rejects another account's report, then can publish an approved record as an expiring informational pin. The report remains private and the Home feed carries only presentation fields. Withdraw a current linked publication before withdrawing its approval. Use the **Admin pins** map to preview a location while authoring. The persistent coordinates come from independent evidence or the approved private report. Verify both USER and MODERATOR denials, edits returning published pins to draft, withdrawal, and separation from verified hazard and synthetic advisory paths.
+
+Keep keyed rendering and end-to-end stationary checks open until observed. P2P, regional expansion and deployment remain outside this checkpoint.
+
+## Final hazard management handoff
+
+Use the [operator guide](ACTIVE-TRIP-MAP-OPERATOR.md) for local Demo Mode, the consolidated regression and a single-account stationary rehearsal. Enable the flag only against local university demonstration data. Starting without the flag keeps normal moderation and hides demo pins. Use a fresh V8 APK for new location-sharing consent. The V7 regression is historical evidence. Final V8 PostGIS, APK/lint and keyed operator acceptance are open.
+
+The map and list now distinguish private reports, draft or published informational pins, and screen-only previews. If a source fails during verification, record the source label and displayed HTTP status or decoding category. Keep report bodies and credentials out of transcripts. After demo withdrawal, retrying the original report must not recreate the pin. D18 and the 23 bends, one hairpin and 48 withheld sections remain in scope for the stationary checks. P2P requires separate authorization.
+
+### Backend-only V8 rerun
+
+The previous consolidated run passed the Android stages and Flyway V1–V8. The single PostGIS startup error was corrected by explicitly disabling unrelated MQTT leases in the secondary University Demo test context. Its local-profile restriction and publication assertions still apply. Do not rerun Android for this test-only change. From the repository root, with Docker Desktop running Linux containers, run:
+
+```powershell
+. .\scripts\test-tools.ps1
+Assert-TestDocker
+$jdk = Resolve-TestJdk -Major 21 -Option '-BackendJdkPath'
+$cases = @(
+    'reportsDatabaseHealthWithoutDisclosingDetails',
+    'rerunsFlywayWithoutPendingChanges',
+    'informationalPinsEnforceRolesPrivacyRevisionAndWithdrawal',
+    'publishesOneInformationalPinFromAnApprovedPrivateReport',
+    'universityDemoPublishesOnceWithoutApprovingPrivateReport',
+    'validatesReportInputAndProtectsIdempotencyAndOwnership',
+    'moderationAndPublicationKeepSyntheticAndPrivateDataOut',
+    'publishesAndWithdrawsWithDisposableApprovalFixture',
+    'routePreviewRequiresAuthenticationAndSanitizesUnavailableAndInvalidRequests'
+) -join '+'
+Invoke-TestMaven -Jdk $jdk -MavenArguments @(
+    'test-compile', 'failsafe:integration-test', 'failsafe:verify',
+    "-Dit.test=PostgisBackendIT#$cases"
+)
+```
+
+Pass requires nine green PostGIS cases in the refreshed Failsafe report. Preserve the existing credential audit and follow the stationary operator checklist for remaining demonstration acceptance.
+
+### Persistent V8 upgrade
+The restored V8 checksum is 2103131159. V9 carries the consent changes previously folded into V8. Stop the application, confirm the persistent database has successful V8 with that checksum and no V9, and take a local database dump outside the repository before restarting with the Maven launcher. Also check whether allow_demo_publication is already present. If so, or if the checksum/history differs, stop and inspect the schema before migrating. Do not repair Flyway history or reset the volume. After startup, confirm successful V9 and health. Rerun the nine backend cases above against disposable PostGIS for a fresh V1–V9 install. On the persistent development database, confirm one eligible consented report publishes once in local University Demo Mode and the existing records are available. The managed runner did not execute either database path.

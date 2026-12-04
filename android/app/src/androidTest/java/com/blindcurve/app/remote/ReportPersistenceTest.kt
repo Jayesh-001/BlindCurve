@@ -61,7 +61,7 @@ class ReportPersistenceTest {
         fun repository() = ReportRepository(context, account, fixtureHttp(), name) { now }
         try {
             repository().use { reports ->
-                reports.enqueue(lease, first, 0.1, 0.2, 5.0, now, "fixture one")
+                reports.enqueue(lease, first, 0.1, 0.2, 5.0, now, "fixture one", allowDemoPublication = true)
                 reports.enqueue(lease, second, 0.1, 0.2, 5.0, now + 1, "fixture two")
                 api.status = 429
                 assertFalse(reports.sendPending(null))
@@ -96,7 +96,9 @@ class ReportPersistenceTest {
                 assertEquals(setOf(first, second), api.serverRows.keys)
                 val repeats = api.posts.filter { JSONObject(it).getString("clientReportId") == first }
                 assertEquals(1, repeats.distinct().size)
+                assertTrue(JSONObject(repeats.first()).getBoolean("allowDemoPublication"))
                 assertTrue(reports.observe(recovered).first().all { it.state == "SUBMITTED" })
+                assertEquals("DEMO_SUBMITTED", reports.observe(recovered).first().single { it.clientId == first }.moderation)
             }
         } finally {
             context.deleteDatabase(name)
@@ -165,6 +167,7 @@ class ReportPersistenceTest {
             val exists = id in serverRows
             val response = serverRows.getOrPut(id) {
                 request.put("id", UUID.randomUUID().toString()).put("status", "PENDING").put("revision", 0)
+                    .put("demoReport", request.optBoolean("allowDemoPublication"))
             }
             if (loseResponse) {
                 loseResponse = false

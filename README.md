@@ -1,6 +1,6 @@
-# BlindCurve
+# Phadi Maps
 
-BlindCurve is an experimental native Android navigation and road hazard advisory app for mountain roads. The planned local predictor uses independent geometry. Fresh, authorized telemetry can add evidence about a participating vehicle. Other traffic remains unknown.
+Phadi Maps is an experimental native Android navigation and road hazard advisory app for mountain roads. The planned local predictor uses independent geometry. Fresh, authorized telemetry can add evidence about a participating vehicle. Other traffic remains unknown. The development repository is `D:\BlindCurve`.
 
 See the [Android setup guide](android/README.md) for the Phase 2 prototype and the [backend guide](backend/README.md) for the Phase 3A Spring Boot and PostGIS foundation. The independent [Python simulator](simulation/README.md) provides deterministic engineering fixtures.
 

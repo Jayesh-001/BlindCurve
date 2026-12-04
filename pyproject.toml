@@ -1,2 +1,2 @@
 [tool.pytest.ini_options]
-testpaths = ["simulation/tests"]
+testpaths = ["simulation/tests", "regional_bends/tests"]

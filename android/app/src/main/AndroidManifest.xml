@@ -19,6 +19,9 @@
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.BlindCurve">
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${blindCurveMapsKey}" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

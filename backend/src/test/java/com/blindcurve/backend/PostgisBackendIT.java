@@ -98,7 +98,7 @@ class PostgisBackendIT {
                 .run("--BC_DB_URL=" + jdbcUrl, "--BC_DB_APP_PASSWORD=" + APP_PASSWORD,
                         "--BC_DB_MIGRATION_PASSWORD=" + MIGRATION_PASSWORD,
                         "--BC_MQTT_LEASE_DIR=" + leaseDirectory.toAbsolutePath(),
-                        "--server.address=127.0.0.1", "--server.port=0");
+                        "--server.address=127.0.0.1", "--server.port=0", "--BC_ROUTES_API_KEY=");
 
         DataSource migrationDataSource = new DriverManagerDataSource(
                 jdbcUrl, "blindcurve_migrator", MIGRATION_PASSWORD);
@@ -145,7 +145,7 @@ class PostgisBackendIT {
                 """, Boolean.class)).isTrue();
         assertThat(migrator.queryForList("""
                 SELECT version FROM blindcurve.flyway_schema_history WHERE success ORDER BY installed_rank
-                """, String.class)).containsExactly("1", "2", "3", "4", "5");
+                """, String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
 
         // Hold every pooled connection to simulate an inaccessible database from the app's perspective.
         var dataSource = context.getBean(DataSource.class);
@@ -163,6 +163,42 @@ class PostgisBackendIT {
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.body()).isEqualTo("{\"status\":\"UP\"}");
         }
+    }
+
+    @Test
+    void sharesIndependentCurveMarksAcrossRolesAndDeduplicatesConcurrentSaves() throws Exception {
+        String path = "/blind-curve-marks";
+        var coordinates = Map.of("latitude", 12.123456, "longitude", 180.0,
+                "sourceReference", "Synthetic survey test fixture", "independentSource", true);
+        assertThat(post(path, null, coordinates).statusCode()).isEqualTo(401);
+        assertThat(get("/api/v1" + path).statusCode()).isEqualTo(401);
+        String user = newUser("USER");
+        String moderator = newUser("MODERATOR");
+        String admin = newUser("ADMIN");
+        assertThat(post(path, user, Map.of("latitude", 12.123456, "longitude", 180.0,
+                "sourceReference", "Google Maps", "independentSource", false)).statusCode()).isEqualTo(400);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var attempts = List.<Callable<Integer>>of(
+                    () -> post(path, user, coordinates).statusCode(),
+                    () -> post(path, moderator, coordinates).statusCode());
+            var results = pool.invokeAll(attempts);
+            assertThat(List.of(results.get(0).get(), results.get(1).get())).containsExactlyInAnyOrder(200, 201);
+        }
+        assertThat(post(path, admin, Map.of("latitude", 12.123456, "longitude", -180.0,
+                "sourceReference", "Second survey fixture", "independentSource", true)).statusCode()).isEqualTo(200);
+        var feed = send("GET", "/api/v1" + path, admin, null);
+        assertThat(feed.statusCode()).isEqualTo(200);
+        var pin = JSON.readTree(feed.body()).get(0);
+        assertThat(pin.size()).isEqualTo(3);
+        assertThat(pin.get("latitude").asDouble()).isEqualTo(12.123456);
+        assertThat(pin.get("longitude").asDouble()).isEqualTo(-180.0);
+        assertThat(runtime.queryForObject("""
+                SELECT count(*) FROM blindcurve.manual_blind_curve_marks
+                WHERE latitude = 12.123456 AND longitude = -180
+                  AND public.ST_SRID(reported_point) = 4326 AND public.ST_X(reported_point) = -180
+                  AND source_reference = 'Synthetic survey test fixture'
+                """, Integer.class)).isEqualTo(1);
+        assertThat(send("GET", "/api/v1/moderation/reports", user, null).statusCode()).isEqualTo(403);
     }
 
     @Test
@@ -373,6 +409,53 @@ class PostgisBackendIT {
     }
 
     @Test
+    void informationalPinsEnforceRolesPrivacyRevisionAndWithdrawal() throws Exception {
+        String user = newUser("USER");
+        String moderator = newUser("MODERATOR");
+        String admin = newUser("ADMIN");
+        String id = UUID.randomUUID().toString();
+        String path = "/admin/informational-pins/" + id;
+        String listPath = "/api/v1/admin/informational-pins";
+        String feed = "/api/v1/informational-pins";
+        var input = Map.<String, Object>of("latitude", 30.4, "longitude", 78.1, "category", "LANDSLIDE",
+                "description", "Disposable test", "source", "Private source", "evidence", "Private evidence",
+                "validUntil", Instant.now().plusSeconds(1800).toString(), "independentSource", true);
+        var create = Map.of("expectedRevision", 0, "pin", input);
+        assertThat(send("GET", listPath, user, null).statusCode()).isEqualTo(403);
+        assertThat(post(path, user, create).statusCode()).isEqualTo(403);
+        assertThat(post(path, moderator, create).statusCode()).isEqualTo(403);
+        assertThat(post(path + "/publish", user, Map.of("expectedRevision", 1)).statusCode()).isEqualTo(403);
+        var invalid = new java.util.HashMap<>(input);
+        invalid.put("latitude", 91);
+        assertThat(post(path, admin, Map.of("expectedRevision", 0, "pin", invalid)).statusCode()).isEqualTo(400);
+        invalid.put("latitude", 30.4);
+        invalid.put("independentSource", false);
+        assertThat(post(path, admin, Map.of("expectedRevision", 0, "pin", invalid)).statusCode()).isEqualTo(400);
+        var draft = json(post(path, admin, create), 200);
+        assertThat(draft.path("state").asString()).isEqualTo("DRAFT");
+        assertThat(send("GET", feed, user, null).body()).doesNotContain(id);
+        assertThat(send("GET", listPath, admin, null).body()).contains("Private evidence");
+        assertThat(post(path, admin, create).statusCode()).isEqualTo(409);
+        long verifiedVersion = currentDatasetVersion(user);
+        assertThat(post(path + "/publish", admin, Map.of("expectedRevision", 1)).statusCode()).isEqualTo(200);
+        var visible = send("GET", feed, user, null);
+        assertThat(visible.statusCode()).isEqualTo(200);
+        assertThat(visible.body()).contains(id, "Disposable test", "remainingSeconds")
+                .doesNotContain("Private evidence", "Private source", "actor_id");
+        assertThat(send("GET", "/api/v1/hazards/" + id, user, null).statusCode()).isEqualTo(404);
+        assertThat(post(path, admin, Map.of("expectedRevision", 2, "pin", input)).statusCode()).isEqualTo(200);
+        assertThat(send("GET", feed, user, null).body()).doesNotContain(id);
+        assertThat(post(path + "/publish", admin, Map.of("expectedRevision", 3)).statusCode()).isEqualTo(200);
+        assertThat(post(path + "/withdraw", admin, Map.of("expectedRevision", 4)).statusCode()).isEqualTo(200);
+        assertThat(send("GET", feed, user, null).body()).doesNotContain(id);
+        assertThat(post(path + "/publish", admin, Map.of("expectedRevision", 5)).statusCode()).isEqualTo(409);
+        assertThat(currentDatasetVersion(user)).isEqualTo(verifiedVersion);
+        assertThat(migrator.queryForList("""
+                SELECT action FROM blindcurve.informational_pin_revisions WHERE id = ? ORDER BY revision
+                """, String.class, UUID.fromString(id))).containsExactly("CREATE", "PUBLISH", "EDIT", "PUBLISH", "WITHDRAW");
+    }
+
+    @Test
     void moderationAndPublicationKeepSyntheticAndPrivateDataOut() throws Exception {
         String user = newUser("USER");
         String moderator = newUser("MODERATOR");
@@ -384,31 +467,32 @@ class PostgisBackendIT {
         String inspectPath = moderationPath + "/" + id;
         String pendingPath = moderationPath + "?status=PENDING&limit=20";
         assertThat(send("GET", inspectPath, user, null).statusCode()).isEqualTo(403);
-        var pending = send("GET", pendingPath, moderator, null);
+        assertThat(send("GET", inspectPath, moderator, null).statusCode()).isEqualTo(403);
+        assertThat(send("GET", pendingPath, moderator, null).statusCode()).isEqualTo(403);
+        assertThat(send("GET", inspectPath + "/candidates", moderator, null).statusCode()).isEqualTo(403);
+        assertThat(send("GET", pendingPath + "&category=BLIND_TURN", user, null).statusCode()).isEqualTo(403);
+        var pending = send("GET", pendingPath + "&category=BLIND_TURN", admin, null);
         assertThat(pending.statusCode()).isEqualTo(200);
-        assertThat(pending.body()).contains(id);
-        var inspected = json(send("GET", inspectPath, moderator, null), 200);
-        assertThat(inspected.path("id").asString()).isEqualTo(id);
+        assertThat(pending.body()).contains(id).doesNotContain("reporterId", "password", "accessToken");
+        assertThat(send("GET", pendingPath + "&category=POTHOLE", admin, null).statusCode()).isEqualTo(400);
+        var inspected = json(send("GET", inspectPath, admin, null), 200);
         assertThat(inspected.path("status").asString()).isEqualTo("PENDING");
-        var candidates = send("GET", inspectPath + "/candidates?radiusMeters=50", moderator, null);
+        var candidates = send("GET", inspectPath + "/candidates?radiusMeters=50", admin, null);
         assertThat(candidates.statusCode()).isEqualTo(200);
         assertThat(candidates.body()).contains(near).doesNotContain(far, "email", "description");
-        assertThat(send("GET", inspectPath + "/candidates?radiusMeters=501", moderator, null).statusCode())
+        assertThat(send("GET", inspectPath + "/candidates?radiusMeters=501", admin, null).statusCode())
                 .isEqualTo(400);
         String decisions = "/moderation/reports/" + id + "/decisions";
-        var enter = Map.of("status", "UNDER_REVIEW", "revision", 0, "reason", "Synthetic test review");
-        assertThat(post(decisions, user, enter).statusCode()).isEqualTo(403);
-        assertThat(post(decisions, moderator, Map.of("status", "REVIEWED", "revision", 0, "reason", "Test"))
-                .statusCode()).isEqualTo(409);
-        assertThat(concurrent(() -> post(decisions, moderator, enter))).containsExactlyInAnyOrder(200, 409);
-        var reviewed = json(post(decisions, moderator,
-                Map.of("status", "REVIEWED", "revision", 1, "reason", "Synthetic test complete")), 200);
+        var approve = Map.of("status", "REVIEWED", "revision", 0, "reason", "Private review complete");
+        assertThat(post(decisions, user, approve).statusCode()).isEqualTo(403);
+        assertThat(post(decisions, moderator, approve).statusCode()).isEqualTo(403);
+        assertThat(concurrent(() -> post(decisions, admin, approve))).containsExactlyInAnyOrder(200, 409);
+        var reviewed = json(send("GET", inspectPath, admin, null), 200);
         assertThat(reviewed.path("status").asString()).isEqualTo("REVIEWED");
-        assertThat(reviewed.path("revision").asInt()).isEqualTo(2);
-        assertThat(json(send("GET", inspectPath, moderator, null), 200)).isEqualTo(reviewed);
-        pending = send("GET", pendingPath, moderator, null);
-        assertThat(pending.statusCode()).isEqualTo(200);
-        assertThat(pending.body()).doesNotContain(id);
+        assertThat(reviewed.path("revision").asInt()).isEqualTo(1);
+        assertThat(send("GET", pendingPath, admin, null).body()).doesNotContain(id);
+        assertThat(post("/moderation/reports/" + near + "/decisions", admin,
+                Map.of("status", "REJECTED", "revision", 0, "reason", "Duplicate observation")).statusCode()).isEqualTo(200);
         assertThatThrownBy(() -> runtime.update("""
                 UPDATE blindcurve.submitted_reports SET review_feedback = 'Bypass' WHERE id = ?
                 """, UUID.fromString(id))).isInstanceOf(DataAccessException.class);
@@ -445,6 +529,117 @@ class PostgisBackendIT {
         assertThat(changes.path("invalidations")).isEqualTo(JSON.createArrayNode());
         assertThat(send("GET", "/api/v1/hazard-datasets/changes?afterVersion=" + (version + 1), user, null)
                 .statusCode()).isEqualTo(409);
+    }
+
+    @Test
+    void publishesOneInformationalPinFromAnApprovedPrivateReport() throws Exception {
+        String owner = newUser("USER");
+        String other = newUser("USER");
+        String moderator = newUser("MODERATOR");
+        String admin = newUser("ADMIN");
+        String id = field(post("/hazard-reports", owner, reportInput(2.5)), "id");
+        String decisions = "/moderation/reports/" + id + "/decisions";
+        String publication = "/admin/informational-pins/from-report/" + id;
+        String feed = "/api/v1/informational-pins";
+        var input = Map.of("expectedRevision", 1, "description", "Independent public wording",
+                "validUntil", Instant.now().plusSeconds(3600).toString());
+        assertThat(post(publication, owner, input).statusCode()).isEqualTo(403);
+        assertThat(post(publication, moderator, input).statusCode()).isEqualTo(403);
+        assertThat(post(publication, admin, input).statusCode()).isEqualTo(409);
+        assertThat(post(decisions, admin, Map.of("revision", 0, "status", "REVIEWED", "reason", "Private rationale"))
+                .statusCode()).isEqualTo(200);
+        assertThat(post(publication, admin, Map.of("expectedRevision", 0, "description", "Stale",
+                "validUntil", input.get("validUntil"))).statusCode()).isEqualTo(409);
+        assertThat(post(publication, admin, Map.of("expectedRevision", 1, "description", "Expired",
+                "validUntil", Instant.now().minusSeconds(30).toString())).statusCode()).isEqualTo(400);
+        long verifiedVersion = currentDatasetVersion(owner);
+        assertThat(concurrent(() -> post(publication, admin, input))).containsExactlyInAnyOrder(200, 409);
+        var stored = migrator.queryForMap("""
+                SELECT id, report_revision, longitude, action FROM blindcurve.informational_pin_revisions
+                WHERE report_id = ? AND revision = 2
+                """, UUID.fromString(id));
+        String pin = stored.get("id").toString();
+        assertThat(stored).containsEntry("report_revision", 1).containsEntry("longitude", 2.5)
+                .containsEntry("action", "PUBLISH");
+        assertThat(send("GET", feed, other, null).body()).contains(pin, "Independent public wording", "communityReported")
+                .doesNotContain(id, "Private rationale", "reportId", "reportRevision");
+        assertThat(send("GET", "/api/v1/hazard-reports/" + id, other, null).statusCode()).isEqualTo(404);
+        assertThat(send("GET", "/api/v1/hazard-reports/" + id, owner, null).statusCode()).isEqualTo(200);
+        assertThat(send("GET", "/api/v1/hazards/" + pin, owner, null).statusCode()).isEqualTo(404);
+        var withdrawReview = Map.of("revision", 1, "status", "WITHDRAWN", "reason", "Superseded");
+        assertThat(post(decisions, admin, withdrawReview).statusCode()).isEqualTo(409);
+        assertThat(post("/admin/informational-pins/" + pin + "/withdraw", admin, Map.of("expectedRevision", 2))
+                .statusCode()).isEqualTo(200);
+        assertThat(send("GET", feed, owner, null).body()).doesNotContain(pin);
+        assertThat(post(publication, admin, input).statusCode()).isEqualTo(409);
+        assertThat(post(decisions, admin, withdrawReview).statusCode()).isEqualTo(200);
+        assertThat(currentDatasetVersion(owner)).isEqualTo(verifiedVersion);
+    }
+
+    @Test
+    void universityDemoPublishesOnceWithoutApprovingPrivateReport() throws Exception {
+        String owner = newUser("USER");
+        String other = newUser("USER");
+        String moderator = newUser("MODERATOR");
+        String admin = newUser("ADMIN");
+        var input = reportInput(2.55);
+        input.put("allowDemoPublication", true);
+        input.put("description", "Private demo description");
+        var privateOnly = reportInput(2.56);
+        privateOnly.put("allowDemoPublication", true);
+        assertThat(json(post("/hazard-reports", owner, privateOnly), 201).path("demoReport").asBoolean()).isFalse();
+        String queue = "/api/v1/moderation/reports?status=ALL&limit=20&offset=0";
+        assertThat(send("GET", queue, owner, null).statusCode()).isEqualTo(403);
+        assertThat(send("GET", queue, moderator, null).statusCode()).isEqualTo(403);
+        assertThat(send("GET", queue, admin, null).statusCode()).isEqualTo(200);
+        long verified = currentDatasetVersion(owner);
+        var normal = context;
+        String url = "jdbc:postgresql://%s:%d/blindcurve".formatted(database.getHost(), database.getMappedPort(5432));
+        String pin;
+        try (var enabled = (ServletWebServerApplicationContext) new SpringApplicationBuilder(BlindCurveBackendApplication.class)
+                .profiles("test", "local")
+                .run("--BC_DB_URL=" + url, "--BC_DB_APP_PASSWORD=" + APP_PASSWORD,
+                        "--BC_DB_MIGRATION_PASSWORD=" + MIGRATION_PASSWORD,
+                        "--BC_MQTT_LEASE_DIR=",
+                        "--server.port=0", "--BC_ROUTES_API_KEY=", "--BC_UNIVERSITY_DEMO_ENABLED=true")) {
+            context = enabled;
+            assertThat(json(post("/hazard-reports", owner, reportInput(2.57)), 201).path("demoReport").asBoolean()).isFalse();
+            assertThat(concurrent(() -> post("/hazard-reports", owner, input))).containsExactlyInAnyOrder(200, 201);
+            var report = json(post("/hazard-reports", owner, input), 200);
+            var changedConsent = new java.util.HashMap<>(input);
+            changedConsent.put("allowDemoPublication", false);
+            assertThat(post("/hazard-reports", owner, changedConsent).statusCode()).isEqualTo(409);
+            assertThat(report.path("demoReport").asBoolean()).isTrue();
+            assertThat(report.path("status").asString()).isEqualTo("PENDING");
+            assertThat(report.path("revision").asInt()).isZero();
+            String reportId = report.path("id").asString();
+            var row = migrator.queryForMap("""
+                    SELECT id, actor_id, audit_action,
+                           extract(epoch FROM (valid_until - changed_at))::double precision AS ttl
+                    FROM blindcurve.informational_pin_revisions WHERE demo_report_id = ?
+                    """, UUID.fromString(reportId));
+            pin = row.get("id").toString();
+            assertThat(row).containsEntry("audit_action", "SYSTEM_DEMO_PUBLISH").containsEntry("actor_id", null);
+            assertThat((Double) row.get("ttl")).isCloseTo(604800.0, within(10.0));
+            assertThat(send("GET", "/api/v1/informational-pins", other, null).body())
+                    .contains(pin, "unverifiedDemo", "Unverified community report")
+                    .doesNotContain(reportId, "Private demo description");
+            assertThat(send("GET", "/api/v1/hazard-reports/" + reportId, other, null).statusCode()).isEqualTo(404);
+            assertThat(send("GET", "/api/v1/hazards/" + pin, other, null).statusCode()).isEqualTo(404);
+            assertThat(post("/moderation/reports/" + reportId + "/decisions", admin,
+                    Map.of("revision", 0, "status", "REVIEWED", "reason", "Demo report is out of scope"))
+                    .statusCode()).isEqualTo(409);
+            assertThat(post("/admin/informational-pins/" + pin + "/withdraw", owner, Map.of("expectedRevision", 1))
+                    .statusCode()).isEqualTo(403);
+            assertThat(post("/admin/informational-pins/" + pin + "/withdraw", admin, Map.of("expectedRevision", 1))
+                    .statusCode()).isEqualTo(200);
+            assertThat(post("/hazard-reports", owner, input).statusCode()).isEqualTo(200);
+            assertThat(send("GET", "/api/v1/informational-pins", owner, null).body()).doesNotContain(pin);
+            assertThat(currentDatasetVersion(owner)).isEqualTo(verified);
+        } finally {
+            context = normal;
+        }
+        assertThat(send("GET", "/api/v1/admin/informational-pins", admin, null).body()).doesNotContain(pin);
     }
 
     @Test
@@ -568,6 +763,25 @@ class PostgisBackendIT {
         assertThat(register(email).statusCode()).isEqualTo(201);
         migrator.update("UPDATE blindcurve.accounts SET role=? WHERE email=?", role, email);
         return access(email);
+    }
+
+    @Test
+    void routePreviewRequiresAuthenticationAndSanitizesUnavailableAndInvalidRequests() throws Exception {
+        var request = Map.of("origin", Map.of("latitude", 10, "longitude", 20),
+                "destination", Map.of("latitude", 11, "longitude", 21));
+        assertThat(json(post("/routes/preview", null, request), 401).path("code").asString())
+                .isEqualTo("AUTHENTICATION_REQUIRED");
+        String email = freshEmail();
+        assertThat(register(email).statusCode()).isEqualTo(201);
+        String bearer = access(email);
+        var response = post("/routes/preview", bearer, request);
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(json(response, 503).path("code").asString()).isEqualTo("ROUTES_NOT_CONFIGURED");
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(json(post("/admin/hazards", bearer, request), 403).path("code").asString())
+                .isEqualTo("ACCOUNT_AUTHORIZATION_DENIED");
+        assertThat(post("/routes/preview", bearer, Map.of("origin", Map.of("latitude", 200))).statusCode())
+                .isEqualTo(400);
     }
 
     private String access(String email) throws Exception {

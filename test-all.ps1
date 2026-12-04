@@ -11,10 +11,13 @@ param(
     [switch]$EnvironmentAndPythonOnly,
     [Alias('Phase4B')][switch]$Phase4A,
     [switch]$Phase4C,
+    [switch]$Phase5A,
+    [switch]$Phase5B,
+    [switch]$ApplicationSimplification,
     [switch]$Phase4ATargeted
 )
 
-if (@($Phase4A, $Phase4C, $Phase4ATargeted, $EnvironmentAndPythonOnly | Where-Object { $_.IsPresent }).Count -gt 1) {
+if (@($Phase4A, $Phase4C, $Phase5A, $Phase5B, $ApplicationSimplification, $Phase4ATargeted, $EnvironmentAndPythonOnly | Where-Object { $_.IsPresent }).Count -gt 1) {
     throw 'Choose one regression mode.'
 }
 
@@ -28,7 +31,7 @@ $checks = [ordered]@{
     'Backend unit' = { & "$scripts/test-backend.ps1" -Mode Unit -JdkPath $BackendJdkPath -MavenRepository $MavenRepository -Offline:$MavenOffline }
     'Backend integration and REST' = { & "$scripts/test-backend.ps1" -Mode Verify -JdkPath $BackendJdkPath -MavenRepository $MavenRepository -Offline:$MavenOffline }
     'Android build, unit and lint' = { & "$scripts/test-android.ps1" -JdkPath $AndroidJdkPath -SdkPath $AndroidSdkPath }
-    'Python simulation' = { & "$scripts/test-python.ps1" -PythonPath $PythonPath }
+    'Python simulation' = { & "$scripts/test-python.ps1" -PythonPath $PythonPath -SimulationOnly:$ApplicationSimplification }
     'Android instrumentation' = {
         & "$scripts/test-android-device.ps1" -JdkPath $AndroidJdkPath -SdkPath $AndroidSdkPath `
             -DeviceSerial $DeviceSerial -RequireDevice:$RequireDevice
@@ -41,13 +44,13 @@ if ($EnvironmentAndPythonOnly) {
         'Python simulation' = $checks['Python simulation']
     }
 }
-if ($Phase4A -or $Phase4C) {
+if ($Phase4A -or $Phase4C -or $Phase5A -or $Phase5B -or $ApplicationSimplification) {
     $checks['Signed synthetic MQTT bench'] = {
         & "$scripts/test-mqtt.ps1" -JdkPath $BackendJdkPath -PythonPath $PythonPath `
             -MavenRepository $MavenRepository -Offline:$MavenOffline
     }
 }
-if ($Phase4C) {
+if ($Phase4C -or $Phase5A -or $Phase5B) {
     $checks['Synthetic resilience benchmark'] = {
         & "$scripts/test-resilience.ps1" -PythonPath $PythonPath
     }

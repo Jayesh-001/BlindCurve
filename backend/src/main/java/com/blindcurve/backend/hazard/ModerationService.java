@@ -25,7 +25,9 @@ class ModerationService {
                 || input.reason().indexOf(0) >= 0) {
             throw ReportService.invalid();
         }
-        reports.review(id);
+        if (reports.review(id).demoReport()) {
+            throw new ApiFailure(HttpStatus.CONFLICT, "Manage the demo publication separately from its private report.");
+        }
         if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT blindcurve.decide_report(?, ?, ?, ?, ?)",
                 Boolean.class, id, input.revision(), reviewer, input.status(), input.reason()))) {
             throw new ApiFailure(HttpStatus.CONFLICT, "Report state, revision, or reviewer is ineligible.");

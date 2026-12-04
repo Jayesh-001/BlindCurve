@@ -1,6 +1,24 @@
 # Progress
 
-Updated 2026-12-03. Phase 4B software acceptance closed with 213 distinct passes. Phase 4C implementation and local verification are recorded. Phase 4C acceptance remains open pending the full operator regression. D18 and physical-device and real-road validation remain in force.
+## Phase 1 — Application simplification, 4 December 2026
+
+**Implementation complete. Operator acceptance open.** The operator authorized Phase 1 of the revised six-phase roadmap, including manual blind-curve marking. Home, Search, Account and Settings share one navigation and account flow. Ordinary trips use the existing foreground location owner. Live communication and detection display unavailable and traffic remains unknown. The debug signed encounter and offline audio remain available with a Settings preference.
+
+General report and staff routes, study overlays and download controls are disconnected from the app. Hazard polling and the old report-sending worker are disabled. Legacy work can finish as a no-op and the periodic repair is canceled. Old Room data, server APIs and roles, Flyway V1–V9, the Python and Kotlin predictors, the MQTT bench and signed observation code remain in the project. Phase 1 has no live telemetry publishing or live-road warning path.
+
+Mark blind curve reuses temporary pin placement. The authenticated local API stores independently attested coordinates and a source reference as PostGIS points under Flyway V10. Exact normalized-coordinate duplicates are idempotent. The 100 most recent shared pins are available when a signed-in user's online Home map resumes. No mark is warning or directional-matching evidence. The [focused independent review](designs/application-simplification-review.md) identified and resolved three findings. The marking camera and form now reset on location permission changes.
+
+| Verification | Actual result |
+| --- | --- |
+| Backend compile, test compile and unit suite | Java 21 build passed using a writable copy of the local Maven cache. 18 tests passed. The Spring Boot package was rebuilt. |
+| Android standalone Kotlin/Compose and JVM tests | All 61 debug Kotlin source files compiled using cached dependencies and scratch resource/config stubs. All 134 JVM tests passed with the shared fixture directory on the classpath. This did not perform Android resource linking, packaging or lint. |
+| Python simulation and encounter | 49 passed. The initial consolidated run collected deferred regional tests without their pyproj dependency. The application-simplification mode now selects the simulation suite explicitly and that script passed. |
+| Signed MQTT protocol | 35 passed. Docker host permission blocked the isolated Mosquitto acceptance run. |
+| PostGIS, instrumentation and keyed walkthrough | Docker engine pipe and ADB restrictions blocked execution. The new PostGIS case compiled and awaits execution. The Gradle wrapper lock and offline daemon socket blocked APK packaging and lint. No keyed Maps, Places, Routes, navigation or physical device pass is claimed for this revision. |
+
+The first consolidated attempt is retained in `test-logs/regression-20261204-170239-873.log`. The final standalone Android result is in `test-logs/phase1/standalone-junit-final.log`. Follow the [operator handoff](HANDOFF.md#consolidated-verification) for the acceptance command, keyed APK installation and manual evidence. D18, two-phone communication, handset audio and real-road validation remain open. Phase 2 has not been authorized.
+
+## Historical milestones
 
 | Item | Status |
 | --- | --- |
@@ -108,4 +126,157 @@ Phase 4B software acceptance closed. The 19:44 IST full transcript records all s
 
 Phase 4C implementation checkpoint. Added seeded signed replay with bounded delay, loss, duplicate and reorder events, outage cleanup, noisy and missing fixes, reachable station matching, and sender clock offset/reset controls. Added Android retry cap, jitter and clock discontinuity handling, freshness/expiry diagnostics and synthetic stop/reversal regressions. The operator suite retains registration and adds performance output for the local broker bench and seeded replay.
 
-Phase 4C verification. Python passed 84 tests, including the 23 inherited encounter fixtures. Focused Kotlin/JUnit passed 19 tests, including the 23-case Kotlin table, retry cap, rollback, signed evidence withdrawal and expiry. Python broker script and PowerShell entry points passed syntax checks. The [focused review](designs/phase-4c-review.md) records the GPS continuity, outward rounding, outage, timing attribution and clock corrections. The measured synthetic trace is in [performance results](PERFORMANCE_RESULTS.md). The revised Docker broker, full Android build/lint and emulator checks need operator execution. Phase 5A remains unauthorized.
+**Phase 4C software acceptance closed on 3 December 2026.** The operator transcript `test-logs/regression-20261203-204254-467.log` records all eight stages passing with required device `emulator-5554`, including registration, Android APK build and lint, and the synthetic benchmark. The Gradle XML reports in `android/app/build/test-results/testDebugUnitTest` contain 16 suites and exactly 100 passed JVM tests with zero failures, errors or skips.
+
+| Phase 4C suite | Distinct passes |
+| --- | ---: |
+| Backend unit | 12 |
+| Backend integration and REST | 18 |
+| Android JVM | 100 |
+| Android instrumentation | 5 |
+| Python simulation | 49 |
+| MQTT protocol | 35 |
+| Signed MQTT broker acceptance | 1 |
+| **Total** | **220** |
+
+The repeated Maven unit executions, mirrored Gradle XML, targeted reruns, environment checks, build/lint and benchmark add no cases to the total. See [performance results](PERFORMANCE_RESULTS.md) for sample sizes and measurement limits and the [focused review](designs/phase-4c-review.md) for corrected findings. D18, physical audible playback, handset communication and real-road validation remain separate. Applicable [manual API checks](PHASE-3C-ACCEPTANCE.md#deferred-phase-3b-postman-checks) remain deferred.
+
+### Phase 5A implementation checkpoint
+
+Home now has a Google Maps pane with location and accuracy, explicit recenter, a bounded load attempt and map-unavailable states. The existing foreground trip service and stationary location flow supply the fixes. An open map is read-only during trip ownership and pauses during the synthetic encounter. The [focused review](designs/phase-5a-review.md) records corrections and pending checks. [Setup and acceptance](PHASE-5A-MAPS.md) covers key restrictions, development build configuration and real rendering checks.
+
+Seven new map-state tests passed under standalone Kotlin/JUnit. The attempted `-Phase5A` consolidated run (`test-logs/regression-20261203-205248-674.log`) also passed 49 simulation tests, 35 MQTT protocol tests and the synthetic resilience benchmark. The Docker broker, Android instrumentation, full APK build and lint, and backend verification stages were blocked by runner access to Docker, ADB or build caches. Phase 5A software acceptance and real map rendering are pending.
+
+The operator's later consolidated run (`test-logs/regression-20261203-210110-647.log`) passed environment, 12 backend unit and 18 backend integration/REST tests, 49 Python simulation tests, 35 MQTT protocol tests, one signed broker acceptance test and the synthetic resilience benchmark. Both Android stages stopped at the same Maps Compose argument error. The installed 6.9.0 API confirms `rotationGesturesEnabled`; the correction keeps rotation disabled and leaves the active-trip interaction gate intact. The post-fix Android build/JVM/lint attempt hit a Gradle wrapper lock permission error, and instrumentation could not list devices through ADB. Only Android verification and separate keyed rendering remain pending for this correction.
+
+**Phase 5A software acceptance closed on 3 December 2026 for the operator-tested build.** The operator's targeted Android reruns passed the debug APK build, JVM tests, lint and six instrumentation tests on `emulator-5554`. The canonical Gradle XML directory contains 17 suites with 107 distinct passing cases, zero failures, errors or skips. Android lint reported zero errors and 20 warnings. The operator confirmed active Cloud billing, local key configuration and real Google tiles and attribution on the emulator.
+
+| Suite | Distinct passes |
+| --- | ---: |
+| Backend unit | 12 |
+| Backend integration and REST | 18 |
+| Android JVM | 107 |
+| Android instrumentation | 6 |
+| Python simulation | 49 |
+| MQTT protocol | 35 |
+| Signed MQTT broker acceptance | 1 |
+| **Total** | **228** |
+
+Mirrored Gradle XML, standalone and repeated test passes, build, lint, environment and benchmark stages add no distinct cases. The rendering observation verifies tiles and attribution. Pan/pinch, theme and lifecycle, permission and fix transitions, recenter and accuracy, offline/retry, queued reports, synthetic isolation in the keyed UI and the paired H9 renderer check remain open. See the [manual checklist](PHASE-5A-MAPS.md#interactive-rendering-verification).
+
+The public name is Phadi Maps. The operator's post-rename `assembleDebug` and `lintDebug` completed successfully in 53 seconds. The latest lint report records zero errors and 20 warnings. The operator confirmed Phadi Maps on Home, real tiles and attribution, and a working location marker with 5.0 m reported emulator accuracy. The search placeholder was visible as expected before Phase 5B. Launcher, guest-account, notification and accessibility branding were not separately verified on-device. Manual map gestures, location edge cases, renderer isolation and offline recovery remain open.
+
+### Phase 5B implementation
+
+Places search and a signed-in Routes preview are implemented, with transient destination/route state and separate Android/server credentials. Home overlays use an admitted regional snapshot and owner-scoped report data. They do not feed warnings. See the [operator guide](PHASE-5B-ROUTING.md) and [focused review](designs/phase-5b-review.md).
+
+Backend compile and 17 unit tests passed, including five new route and rate-limit tests. Four focused Kotlin/JUnit cases passed using the standalone compiler. Docker access blocked PostGIS/REST verification, the Gradle wrapper lock blocked APK/JVM/lint, and ADB access blocked instrumentation. Phase 5B remains open for consolidated verification, stationary keyed checks and the outstanding independent evidence gates.
+
+### Phase 5B navigation correction
+
+All eight stages in `test-logs/regression-20261203-230850-800.log` passed before this correction. Operator keyed evidence confirms Maps rendering, Places suggestions and destination selection. Live Routes calculation is pending.
+
+The route gate used values captured in the remembered navigation graph and a top-level screen Boolean. Home also observed its account projection inside the destination lifecycle. The literal sign-in message meant that Home's UI snapshot had no profile. The code and available logs cannot establish why the operator saw that particular snapshot while Account displayed a profile. Both screens use the same application AccountSession. Its vault restore, lease fencing, invalidation and refresh remain in place. The two line-265 always-false warnings were redundant null checks after the eligibility guard and could not cause the disabled button.
+
+Home now observes the shared account above navigation, consumes current GPS, connectivity, permission and trip values from observable state, and gates actions on the current resumed navigation entry. Search preserves the existing stationary GPS subscription through selection. Route messages distinguish restoration, expiry, guest access, GPS, offline and cooldown. The camera previously belonged to the disposed map composable. It now lives in memory above the navigation entries, clears on permission or synthetic-mode changes, and can focus the selected destination from the untouched overview. No location-derived route request is created by selection.
+
+The Android build attempt was blocked by access to the Gradle wrapper lock. Post-correction build, lint, emulator viewport checks and live distance, duration and polyline evidence remain open.
+Standalone Kotlin/JUnit passed 16 targeted route/navigation policy and account session tests, including existing restore, rotation and sign-out regressions.
+
+### Phase 5B route authorization diagnosis, 4 December 2026
+
+The operator reported a successful post-navigation-fix APK build, JVM tests, lint and seven emulator instrumentation tests, including HomeViewportTest. Keyed Maps and Places and current GPS worked. An enabled route button then returned an authorization message.
+
+A disposable USER authenticated against the instance on port 8080, retrieved a USER profile (HTTP 200), received HTTP 401 without a bearer and received HTTP 403 for the authenticated invalid-body route probe. The same 403 appeared for an unknown endpoint. A fresh package started on a separate port with Routes disabled returned HTTP 401 without a bearer and the route validator's HTTP 400 with the authenticated USER. Both disposable sessions were revoked. This confirms stale running backend behavior on port 8080. The invalid body could not trigger a Google call. Current JWT validation and refresh, USER authorization, stateless CSRF policy and route limits were preserved. Local configuration contains a Routes key entry of plausible format. Its Google authorization has yet to be exercised.
+
+Backend and Android now distinguish coded account denial, provider credential rejection, provider quota, request admission limits, missing configuration and connectivity failure. An unclassified legacy HTTP 403 prompts a backend version check. A Google HTTP 401 or 403 maps to sanitized backend HTTP 502 with a provider credential code. Provider bodies and secrets are not returned.
+
+The fresh backend package compiled and nine targeted backend tests passed, including the injected provider and rate-limit tests. Seventeen standalone Kotlin/JUnit tests passed for account refresh and navigation/error mapping. Docker and the Gradle wrapper lock blocked the targeted PostGIS and Android Gradle runs. No live Google request was made. The running 8080 instance still needs replacement and keyed route verification. Phase 5C remains gated.
+
+### Phase 5B keyed verification, 4 December 2026
+
+The operator stopped the stale backend and started the new package. Health returned HTTP 200 / UP. The authenticated synthetic-coordinate smoke produced anonymous 401, authenticated invalid-body 400, live 200 with 3421 m, 663 seconds and a polyline, and disposable logout 204. The rebuilt APK on emulator-5554 showed Phadi Maps branding, real Maps tiles, Places autocomplete and destination selection, and a signed-in USER route to Stanford University. The app displayed 13.3 km and approximately 24 minutes, rendered and framed the polyline, reported 5.0 m location accuracy and displayed the cooldown. Foreground trip start passed, the route stayed visible during the trip, and hazard coverage remained unknown.
+
+There are **242 distinct verified automated passes across available evidence**. The total comprises 18 backend unit, 19 PostGIS/REST, 113 Android JVM, 7 emulator instrumentation, 49 Python simulation, 35 MQTT protocol and 1 signed MQTT broker acceptance case. The canonical Gradle XML contains 112 cases. The standalone post-correction run added one distinct Android error-mapping case and repeated 16 existing cases. The Surefire XML contains 18 cases, including nine refreshed by the final targeted run. The remaining nine Surefire cases, the PostGIS/REST and broker Failsafe reports, the 112-case Gradle XML and the lint report (0 errors, 21 warnings) predate the final authorization correction. Seven instrumentation passes are operator-reported for the preceding navigation correction. Keyed smoke checks, other repeated tests and benchmarks add no automated cases.
+
+The diagnostic script now loads System.Net.Http before use. PowerShell 7 passed the no-provider authorization check. Windows PowerShell 5.1 resolved HttpClient after assembly loading. The executor's script policy blocked a full 5.1 rerun. Docker and Gradle wrapper permissions blocked the affected repository integration and Android Gradle reruns.
+
+**Keyed feature acceptance passed. Phase 5B software acceptance remains open for final-revision automated verification.** Manual hazard overlay provenance and expiry, cross-account isolation, offline recovery, renderer isolation and physical-device validation remain open. D18, handset communication, physical audible playback and real-road safety validation remain open.
+
+### Phase 5B final software acceptance — 4 December 2026
+
+Accepted for software and stationary keyed demonstration. The affected verification requested in the preceding handoff is present locally. Failsafe PostgisBackendIT completed 19/19 at 00:27, including the authorization boundary. Gradle final test-results XML records AccountSessionTest 11/11 and NavigationPreviewTest 6/6 at 00:27. The debug APK was built at 00:20, after the correction, and lint XML at 00:28 has 0 errors and 21 warnings. The earlier consolidated transcript is regression-20261203-230850-800.log. The final targeted results are XML/artifact evidence, not another consolidated run.
+
+Distinct total remains **242** = 18 backend unit + 19 PostGIS/REST + 113 Android JVM + 7 emulator instrumentation + 49 Python simulation + 35 MQTT protocol + 1 signed broker case. The intermediate Gradle directory contains 113 unique class/method pairs across runs. The final 17 and standalone 17 overlap those identities. The broker XML predates the final REST run. Earlier suite passes and operator-reported instrumentation retain their original revision scope. Keyed probes and synthetic benchmarks add zero cases. No tests were rerun for this reconciliation.
+
+Manual overlay provenance, expiry and withdrawal, account switching, offline recovery, renderer isolation, D18 independent evidence, handset communications, physical audible playback and real-road validation remain open and carry forward separately. There is no operational road-safety acceptance.
+
+Architecture checkpoint: the [reviewed regional strategy](designs/regional-architecture.md) and [proposed roadmap](designs/regional-roadmap-proposed.md) await operator approval. The next implementation prompt is a proposal only. The approved roadmap order and D18 still apply.
+
+### Regional bend candidate pilot - 4 December 2026
+
+Operator approved the local pilot. The builder generated and reproduced an attributed Dehradun-Mussoorie OSM edition with 397 geometric candidates, 25.770 km assessed and 577.566 km withheld in the study rectangle. Independent positional and coverage acceptance remains open. The [measured results](REGIONAL-PILOT-RESULTS.md) record timing, source digest and sensitivity. The [focused Goldfish review](designs/regional-pilot-implementation-review.md) records findings and repairs. The pilot did not write to the application or hazard database. Current boundary is operator acceptance and separate approval for the independent itinerary explorer.
+
+Final local regression: Python 3.14.3, pytest 9.0.2, `python -m pytest -q --basetemp regional-output/test-final` returned 68 passing tests and 19 passing subtests in 1.84 s. `python -m compileall -q regional_bends` passed. The package archive SHA-256 is 9329b47134ab8712495dbb8e62e6be4c98f93368ce1a5f8ff6b37a6f8641c283.
+
+### Google Maps First Prototype - 4 December 2026
+
+Recovered the Android overlay implementation, fixed sample asset and interrupted review findings. The overlay includes 23 bend candidates, one hairpin candidate and 48 withheld spans. All 72 features matched their pinned pilot source IDs and coordinates. Google route preview keeps deterministic camera priority. The independent study focus and offline schematic are explicit. Published pins require a matching current account, permit and valid snapshot. Private pins retain the existing owner-scoped report path and expiry/withdrawal filters.
+
+Recovered Goldfish findings and unit evidence are recorded in the [demo operator guide](GOOGLE-DEMO-OPERATOR.md). The focused standalone Kotlin/Compose compilation and JUnit run passed 44 tests in 0.715 s. The interrupted milestone's targeted Python run passed 19 tests in 1.96 s. The builds use cached dependencies and the previous compiled app classes for unchanged code. Gradle packaging and lint did not complete because of the wrapper lock and workspace writability checks. The Docker engine pipe denied access. No new APK or final runtime rendering, keyed rehearsal, or PostGIS integration pass is claimed. Run the consolidated command in the operator guide. D18 and real-road gates remain open.
+
+### Active-trip map correction - 4 December 2026
+
+Operator reported successful stationary routing to Mussoorie (34.3 km, about 87 min, reported 5 m GPS accuracy and roughly 1 Hz) and an occasional jump to the world view when starting a trip. Code inspection identified two reset paths. Home switched from preview diagnostics to trip-owned GPS before a new fix arrived, and the renderer reset a recentered camera when that fix was absent. Losing a fitted route or study frame could also reset it to the overview. Study visibility was explicitly gated on trip ownership.
+
+The camera now holds its viewport through fix gaps and trip boundaries. It initializes from the first accepted fix when unframed, follows after recenter, suspends follow on a gesture and keeps the fresh marker in view on a locked active map. Existing route previews survive trip boundaries within their existing lifecycle. Permission changes discard the route presentation and reset the location-derived viewport. Live trips retain the selected study overlay, legend, attribution and passive schematic. The synthetic path still suppresses the live map and study. Active Home search, recalculation, reporting and detailed controls stay restricted. Debug opt-in gestures require sustained fresh low-speed evidence and relock on stale, moving or uncertain inputs.
+
+One focused Goldfish review found an asynchronous sample-to-gate flicker and a route surviving location permission downgrade. Both were corrected by deriving the effective gate from the current fix and keying route state to location access. No warning, publication or evidence pipeline changed. Targeted standalone Kotlin/Compose compilation and JUnit passed 38 tests in 0.636 seconds. The runner reused cached unchanged app classes. Gradle packaging/lint and runtime visual acceptance remain pending under the previously identified wrapper/workspace permission blocker. See the [active-trip operator guide](ACTIVE-TRIP-MAP-OPERATOR.md) for the focused verification and existing signed synthetic/audio walkthrough. D18 and handset audio acceptance remain open.
+
+### Active-trip policy revision and administrator informational hazards
+
+The operator superseded the debug stationary gate and blanket active-trip UI locks. Ordinary interactions now use the existing foreground trip without starting another tracker. The selected route and alternative are retained through screen navigation under the existing account, permission, network and expiry rules. Reporting reuses the existing Room and WorkManager flow, with the active trip fix for parked or passenger capture. The independent study overlay remains unchanged.
+
+Manage hazards adds independent coordinate placement, revision review, edit-to-draft, explicit publication and withdrawal. Flyway V6 adds only the isolated append-only table and active-admin audit trigger. It never supplies geometry to the verified hazard endpoints. The private source and evidence are absent from the authenticated informational feed. Goldfish identified a double API prefix and response limits, cancellation during passive token rotation, and loss of route selection on navigation. Corrected relative endpoints and bounded responses, moved reads to session-owned completion, and retained selection with the route. Polling starts ahead of the bounded stale deadline.
+
+The revised focused standalone Kotlin/Compose and JUnit run passed **54 tests** in 1.084 s using cached unchanged dependencies and a generated local resource-symbol stand-in. Standalone javac compiled the changed backend controller, security configuration and PostGIS integration test. Normal Maven stopped at the shared repository lock, Docker Desktop denied access to its engine pipe, and the earlier Gradle permissions blocker remains. No final APK, lint, V6 execution, PostGIS pass or full software acceptance is claimed. The earlier 38-test milestone remains historical evidence only for the prior revision. Use the [updated operator guide](ACTIVE-TRIP-MAP-OPERATOR.md) for the consolidated command and stationary checks.
+
+### Google Maps admin dashboard and community moderation
+
+Implemented the three-section ADMIN dashboard on the existing Google Maps SDK with Places navigation, camera focus, transient tap/long-press selection, distinct marker provenance and the independent study overlay. The admin form retains independent coordinate entry and V6 audited draft, publish, edit-to-draft and withdrawal transitions. There is no migration in this revision. The private moderation queue now accepts a validated category filter in addition to its existing status/pagination parameters. Approval advances the existing private reviewed state. Verified publication still requires independent evidence under V5 and D18. Existing moderator authorization is retained. The report map is a bounded preview of the four open/approved states. Community reports have one existing category, no report expiry field and no attachment storage.
+
+Reporting now takes the live trip snapshot as its only active-trip source before and during capture. Previously the screen initially selected idle diagnostics and also required an acquisition after the capture tap, rejecting a still-fresh preceding service observation. The report adapter reuses accepted trip-owned fixes from the same trip within the existing freshness, precision, permission and mock-location checks. It preserves the idle post-capture requirement. The regression reproduces a 5 m accepted trip fix with an unavailable idle provider. The field symptom has not yet been reproduced against the new APK.
+
+One focused Goldfish review found GPS camera focus retained across permission changes, hidden open report states in the map preview, sticky tile timeout recovery and stale moderation detail after revision conflict. The camera now uses uncertainty-aware recentering with permission-scoped state. The map labels bounded coverage, includes all open review states, retries on Refresh and gates recenter on renderer readiness. Decisions require a fresh detail read, reload by ID on conflict and show reported accuracy. Private report data and V6 pins stay outside warning admission.
+
+Final standalone Kotlin/Compose compile and JUnit checks passed 58 tests in 0.775 seconds, with the established cached app dependency and resource-symbol setup. Standalone javac compiled the changed controller/service and PostGIS integration test. Added focused device camera instrumentation for the operator. Gradle APK/lint, PostGIS integration, Google tile/gesture checks, and the active-trip offline-report rehearsal remain pending under the existing managed runner limits. The [operator guide](ACTIVE-TRIP-MAP-OPERATOR.md) lists the one consolidated command and the remaining verification.
+
+## Unified administrator moderation and hazard publication
+
+The operator confirmed Google Maps rendering, community report receipt and detail inspection, and seven passing PostGIS tests on the preceding dashboard build. That evidence predates V7.
+
+- ADMIN now owns cross-account report review, moderation and publication. MODERATOR accounts and audited legacy decisions are retained. Both MODERATOR and USER are denied staff endpoints. Admins can approve or reject with a reason in one action. Revision conflicts still require reloading the record.
+- Reports embeds a map for the selected recorded location, with pan, zoom, recenter and reported accuracy. Reports shows local timestamps and a clear empty review-feedback state. Admin pins embeds the Places and map preview and keeps temporary selections separate from persistent independent or report-linked coordinates.
+- V7 links one V6 informational pin history to an approved review. Admins add a separate public description and expiry to publish. Information on Home follows existing feed expiry, refresh and account rules. Private moderation records, independently verified hazards and study features remain separate. The study retains 23 bends, one hairpin and 48 withheld sections. No informational records enter D18 warning eligibility.
+- One focused Goldfish review found no confirmed blocker in static authorization, concurrent publication, privacy or D18 checks. The decision and pin editor now state the current role and source policies. Cached Kotlin and Compose compilation passed, with 58 focused JUnit tests passing. Cached Java compilation passed for the affected backend code and PostGIS test class. PowerShell script parsing passed. The consolidated Gradle build, lint, eight PostGIS tests, two emulator viewport tests and keyed stationary acceptance remain open.
+
+## Final hazard management refinement
+
+Recovered the unified dashboard, V8 system-report path and consent disclosure from the interrupted implementation. The predecessor V7 PostGIS XML shows eight passing cases, with no failures, errors or skips. The earlier Unified Goldfish review is complete and was reused.
+
+- The retired map requested four report-status pages and replaced every community marker with an empty list when any request or row decode failed. The working Reports tab used one status page independently. The local health endpoint answered HTTP 200 and an anonymous staff query returned 401. The exact authenticated HTTP status or row involved in the prior operator incident was unavailable. The replacement uses a bounded all-status query, independent report/pin state and typed access, transfer, HTTP and decoding outcomes.
+- The unified list and map use the same record IDs and support optional filters. Temporary coordinates fill the visible form and never prefill the independent authoring path. Persistent pins keep evidence, revision checks, expiry, edit-to-draft and terminal withdrawal. Demo report publication is atomic, consent-bound and separate from private review and verified data.
+- Final Goldfish found stale privileged details after ADMIN role loss and missing consent comparison on replay. The screen now clears privileged state after 401/403, and V8 stores and compares normalized consent. No architecture rerun was required.
+- All three local credential/config files are ignored and untracked, with no file history in the available refs. A scan of 20 reachable commits found no matches for the checked credential signatures or current local secret values.
+- Final cached Kotlin/Compose compilation and 61 focused JUnit tests passed. Java compilation passed for the changed backend and PostGIS test class. The PowerShell scripts parsed and Git whitespace checks passed. The managed runner blocked direct PowerShell script execution and denied Docker Desktop's pipe. The final consolidated build and lint, five device cases, nine PostGIS cases and keyed stationary rehearsal remain open. The historical eight V7 passes are recorded separately.
+
+### V8 integration setup correction
+
+The operator's consolidated run passed the Android debug APK build, lint, focused JVM suite, all five emulator instrumentation cases, Docker connectivity and disposable Flyway migrations V1–V8. The PostGIS XML records nine cases, with eight passing, one setup error, no assertion failures and no skips. The University Demo test's second Spring context supplied an absolute child path that did not exist. The ordinary test context used the existing JUnit temporary directory. In the second context, the explicit nonblank command-line property enabled MQTT lease initialization and its required-directory validation.
+
+The second context now passes `--BC_MQTT_LEASE_DIR=` to select the existing MQTT disabled path and override any inherited lease directory. Its `test` and `local` profiles, disposable PostGIS and University Demo publication assertions remain in place. Cached Java compilation and the Git whitespace check passed. The managed runner cannot access the Docker Desktop Linux pipe, so the nine-case integration rerun remains pending. The successful Android stages apply to this test-only correction.
+
+### Persistent V8 recovery
+The operator confirmed nine passing V8 backend cases after the MQTT test setup fix. Persistent startup then failed validation because the installed V8 checksum was 2103131159 and the working migration resolved to -1687633626. V8 was absent from committed Git history. Removing the Goldfish consent changes reconstructed the exact reported applied checksum. The difference was semantic. It added stored sharing consent, exposed that column through the reporting view, and tightened the system-publication trigger.
+
+V8 now matches the installed checksum. Forward-only V9 applies those consent changes without changing historical report, pin or audit data. Updated the fresh database assertion to expect V1–V9. Cached Java compilation and whitespace checks passed. Docker access was denied in the managed runner, so persistent catalog inspection, fresh PostGIS regression and V8-to-V9 startup remain operator checks. Prior Android passes still apply.

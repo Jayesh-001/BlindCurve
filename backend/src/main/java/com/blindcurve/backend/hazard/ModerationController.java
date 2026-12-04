@@ -19,8 +19,9 @@ class ModerationController {
 
     @GetMapping
     List<ReportService.Report> queue(@RequestParam(defaultValue = "PENDING") String status,
+            @RequestParam(required = false) String category,
             @RequestParam(defaultValue = "20") int limit, @RequestParam(defaultValue = "0") int offset) {
-        return reports.queue(status, limit, offset);
+        return reports.queue(status, category, limit, offset);
     }
 
     @GetMapping("/{id}")

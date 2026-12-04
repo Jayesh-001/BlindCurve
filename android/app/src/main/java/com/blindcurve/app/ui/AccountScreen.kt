@@ -26,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.blindcurve.app.R
 import com.blindcurve.app.remote.AccountException
 import com.blindcurve.app.remote.AccountSession
 import com.blindcurve.app.remote.SignOutStatus
@@ -130,8 +132,6 @@ internal fun AccountScreen(session: AccountSession) {
             profile != null -> {
                 Text(profile.displayName, style = MaterialTheme.typography.headlineSmall)
                 Text(profile.email)
-                Text("Account role", style = MaterialTheme.typography.labelLarge)
-                Text(profile.role)
                 OutlinedButton(
                     onClick = {
                         runAccountAction("Refreshing profile") { session.refreshProfile() }
@@ -152,8 +152,11 @@ internal fun AccountScreen(session: AccountSession) {
             }
             state.loading && pending == null -> Unit
             form == AccountForm.GUEST -> {
-                Text("Using BlindCurve as a guest", style = MaterialTheme.typography.headlineSmall)
-                Text("Trip tracking and local advisories are available without an account.")
+                Text(
+                    stringResource(R.string.account_guest_title, stringResource(R.string.app_name)),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text("Trip tracking and destination search are available without an account.")
                 Button(
                     onClick = { changeForm(AccountForm.SIGN_IN) },
                     enabled = !busy,

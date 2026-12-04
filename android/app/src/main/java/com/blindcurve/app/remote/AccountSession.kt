@@ -49,7 +49,7 @@ internal interface AccountApi {
 
 internal class AccountSession(private val api: AccountApi, private val vault: AccountVault) {
     private val lock = Mutex()
-    private val signOutScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val current = MutableStateFlow(AccountState())
     val state = current.asStateFlow()
     private var refresh: RefreshRecord? = null
@@ -113,7 +113,11 @@ internal class AccountSession(private val api: AccountApi, private val vault: Ac
         }
     }
 
-    suspend fun logout(): Boolean = signOutScope.async { completeLogout() }.await()
+    suspend fun logout(): Boolean = sessionScope.async { completeLogout() }.await()
+
+    /** A screen can leave while a passive read is rotating a refresh token. */
+    suspend fun authorizedRead(lease: AccountLease, path: String): BackendResponse =
+        sessionScope.async { authorized(lease, path) }.await()
 
     private suspend fun completeLogout(): Boolean {
         val request = onSession {

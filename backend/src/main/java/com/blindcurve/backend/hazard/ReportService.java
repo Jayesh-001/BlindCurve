@@ -23,15 +23,21 @@ public class ReportService {
     private static final String FIELDS = """
             id, client_report_id, hazard_type, public.ST_Y(reported_point) AS latitude,
             public.ST_X(reported_point) AS longitude, accuracy_m, description, observed_at,
-            created_at, verification_status, review_feedback, review_revision
+            created_at, verification_status, review_feedback, review_revision, allow_demo_publication
             """;
-    private static final String READ = "SELECT " + FIELDS + " FROM blindcurve.submitted_reports";
+    private static final String READ = "SELECT " + FIELDS + """
+            , EXISTS (SELECT FROM blindcurve.informational_pin_revisions pin
+                      WHERE pin.demo_report_id = submitted_reports.id) AS demo_report
+            FROM blindcurve.submitted_reports
+            """;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final UniversityDemo demo;
 
-    ReportService(JdbcTemplate jdbc, Clock clock) {
+    ReportService(JdbcTemplate jdbc, Clock clock, UniversityDemo demo) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.demo = demo;
     }
 
     @Transactional
@@ -48,15 +54,17 @@ public class ReportService {
         }
         var inserted = jdbc.query("""
                 INSERT INTO blindcurve.submitted_reports(reporter_id, client_report_id, hazard_type,
-                        reported_point, location_source, accuracy_m, description, observed_at)
-                VALUES (?, ?, ?, public.ST_SetSRID(public.ST_MakePoint(?, ?), 4326), 'CLIENT_REPORTED', ?, ?, ?)
+                        reported_point, location_source, accuracy_m, description, observed_at, allow_demo_publication)
+                VALUES (?, ?, ?, public.ST_SetSRID(public.ST_MakePoint(?, ?), 4326), 'CLIENT_REPORTED', ?, ?, ?, ?)
                 ON CONFLICT (reporter_id, client_report_id) DO NOTHING
                 RETURNING
-                """ + FIELDS, ReportService::map, owner, input.clientReportId(), input.hazardType(),
+                """ + FIELDS + ", false AS demo_report", ReportService::map, owner, input.clientReportId(), input.hazardType(),
                 input.longitude(), input.latitude(), input.horizontalAccuracyMeters(), input.description(),
-                observed.atOffset(ZoneOffset.UTC));
+                observed.atOffset(ZoneOffset.UTC), Boolean.TRUE.equals(input.allowDemoPublication()));
         if (!inserted.isEmpty()) {
-            return new Submission(inserted.getFirst(), true);
+            var report = inserted.getFirst();
+            boolean published = Boolean.TRUE.equals(input.allowDemoPublication()) && demo.publish(owner, report, now);
+            return new Submission(published ? owned(owner, report.id()) : report, true);
         }
         return replay(findClientReport(owner, input.clientReportId()), input);
     }
@@ -71,15 +79,21 @@ public class ReportService {
         return require(jdbc.query(READ + " WHERE reporter_id = ? AND id = ?", ReportService::map, owner, id));
     }
 
-    public List<Report> queue(String status, int limit, int offset) {
+    public List<Report> queue(String status, String category, int limit, int offset) {
         page(limit, offset);
-        try {
-            Status.valueOf(status);
-        } catch (IllegalArgumentException ex) {
-            throw invalid();
+        if (!"ALL".equals(status) && !"OPEN".equals(status)) {
+            try {
+                Status.valueOf(status);
+            } catch (IllegalArgumentException ex) {
+                throw invalid();
+            }
         }
-        return jdbc.query(READ + " WHERE verification_status = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
-                ReportService::map, status, limit, offset);
+        if (category != null && !"BLIND_TURN".equals(category)) throw invalid();
+        return jdbc.query(READ + " WHERE (? = 'ALL' OR verification_status = ? "
+                        + "OR (? = 'OPEN' AND verification_status IN ('PENDING','UNDER_REVIEW','NEEDS_EVIDENCE','REVIEWED','VERIFIED'))) "
+                        + "AND (CAST(? AS text) IS NULL OR hazard_type = ?) "
+                        + "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                ReportService::map, status, status, status, category, category, limit, offset);
     }
 
     public Report review(UUID id) {
@@ -116,7 +130,8 @@ public class ReportService {
                 || previous.latitude() != input.latitude() || previous.longitude() != input.longitude()
                 || !Objects.equals(previous.horizontalAccuracyMeters(), input.horizontalAccuracyMeters())
                 || !Objects.equals(previous.description(), input.description())
-                || !previous.observedAt().equals(input.observedAt().truncatedTo(ChronoUnit.MICROS))) {
+                || !previous.observedAt().equals(input.observedAt().truncatedTo(ChronoUnit.MICROS))
+                || previous.allowDemoPublication() != Boolean.TRUE.equals(input.allowDemoPublication())) {
             throw new ApiFailure(HttpStatus.CONFLICT, "The client report ID is already in use.");
         }
         return new Submission(previous, false);
@@ -154,7 +169,7 @@ public class ReportService {
                 rs.getString("hazard_type"), rs.getDouble("latitude"), rs.getDouble("longitude"),
                 rs.getObject("accuracy_m", Double.class), rs.getString("description"), instant(rs, "observed_at"),
                 instant(rs, "created_at"), rs.getString("verification_status"), rs.getString("review_feedback"),
-                rs.getInt("review_revision"));
+                rs.getInt("review_revision"), rs.getBoolean("demo_report"), rs.getBoolean("allow_demo_publication"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -165,12 +180,12 @@ public class ReportService {
         return new ApiFailure(HttpStatus.BAD_REQUEST, "Invalid hazard request.");
     }
 
-    enum Status { PENDING, UNDER_REVIEW, NEEDS_EVIDENCE, REVIEWED, REJECTED, WITHDRAWN }
+    enum Status { PENDING, UNDER_REVIEW, NEEDS_EVIDENCE, REVIEWED, REJECTED, VERIFIED, WITHDRAWN }
     record Input(String hazardType, Double latitude, Double longitude, Double horizontalAccuracyMeters,
-                 String description, Instant observedAt, UUID clientReportId) {}
+                 String description, Instant observedAt, UUID clientReportId, Boolean allowDemoPublication) {}
     record Report(UUID id, UUID clientReportId, String hazardType, double latitude, double longitude,
                   Double horizontalAccuracyMeters, String description, Instant observedAt, Instant submittedAt,
-                  String status, String reviewFeedback, int revision) {}
+                  String status, String reviewFeedback, int revision, boolean demoReport, boolean allowDemoPublication) {}
     record Submission(Report report, boolean created) {}
     record Candidate(UUID id, double distanceMeters, Instant observedAt) {}
 }

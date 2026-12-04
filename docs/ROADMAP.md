@@ -1,6 +1,21 @@
-# BlindCurve roadmap
+# Phadi Maps roadmap
 
-BlindCurve is an experimental native Android navigation and road hazard advisory app. Each milestone requires operator authorization. Phase 1B is checkpointed at `e723b8e`. Phase 2A was separately authorized on 2 December 2026. See [progress](PROGRESS.md) for verification status and [handoff](HANDOFF.md) for the next approval boundary.
+The operator authorized **Phase 1 only** on 4 December 2026. This sequence supersedes hazard management, regional dataset expansion and experimental P2P as delivery priorities. Previous milestones and evidence remain below.
+
+| Phase | Deliverable | Acceptance evidence |
+| --- | --- | --- |
+| **1** | Application simplification | Four primary screens, shared account experience, authenticated independent blind-curve marking, navigation preview and a single GPS owner. Verify absence of deferred background behavior and that live traffic stays unknown. |
+| 2 | MQTT communication integration | Scoped device enrollment, TLS broker setup and consent-bound signed observation exchange on an isolated bench. Exercise reconnect, stale packets and revocation. |
+| 3 | Local encounter prediction and peer observation caching | Apply existing verified admission and freshness rules, bound the cache and expire peers across disconnection and session changes. Exercise synthetic positive and negative controls before any live eligibility decision. |
+| 4 | Local Wi-Fi backend connectivity and physical handset installation | Verified local server and broker endpoints, trusted TLS and a stationary install and connectivity check on both handsets. |
+| 5 | End-to-end two-phone acceptance | Prove enrollment, mutual observation reception, isolation, cleanup, unknown states and eligible controlled cues. Preserve independent road and audio gates. |
+| 6 | Final application delivery | Reproducible build, installation and operator handoff with the acceptance evidence and unresolved safety boundaries. |
+
+Each later phase requires its own authorization. D18 and separate controlled-road validation carry forward.
+
+## Historical baseline
+
+Phadi Maps is an experimental native Android navigation and road hazard advisory app. Each milestone requires operator authorization. Phase 1B is checkpointed at `e723b8e`. Phase 2A was separately authorized on 2 December 2026. See [progress](PROGRESS.md) for verification status and [handoff](HANDOFF.md) for the next approval boundary.
 
 | Phase | Deliverable | Acceptance evidence |
 | --- | --- | --- |
@@ -15,15 +30,18 @@ BlindCurve is an experimental native Android navigation and road hazard advisory
 | 3C | Room, offline sync and Android reporting | **Software acceptance complete on 3 December 2026.** The debug APK and lint passed, with 125 passing tests across backend, Android JVM, emulator instrumentation and Python. [Handset verification and applicable manual API checks](PHASE-3C-ACCEPTANCE.md) remain separate. D18 governs eligibility of downloaded hazard data for live advisories. |
 | 4A | Secure MQTT 5 over TLS and controlled transport verification | **Software acceptance closed on 3 December 2026.** Combined operator regressions verify 175 distinct passing automated cases. See [acceptance evidence](PROGRESS.md). Android debug peer availability stays unknown. Handset and real-road validation remain separate. |
 | 4B | Oncoming vehicle encounter prediction | Software acceptance closed with 213 distinct passing cases. Handset audible onset remains deferred. D18 still gates live inputs. |
-| 4C | Network resilience and GPS uncertainty | Synthetic impairment harness, bounded Android reconnect and developer diagnostics implemented. Software acceptance remains open pending consolidated operator evidence. |
-| 5A | Interactive Google Maps | Map pans and zooms, current location and recenter work for a granted fix, and denied, approximate, disabled, stale and lost location have usable states. Verify map-layer failure separately. |
-| 5B | Destination search and routing | Select a Places result. Show each route offered by Routes with estimated duration and distance, including single-route and no-route results. Verify service failures and optional Google Maps handoff. In-app navigation requires separate approval, current SDK eligibility and a compatible integration plan. |
-| 5C | Experimental P2P | Approve feasibility and terms separately. Use shared telemetry admission and verify authentication, ordering and expiry across transports. |
+| 4C | Network resilience and GPS uncertainty | **Software acceptance closed on 3 December 2026.** All eight consolidated stages passed with 220 distinct passing cases. Physical audio, handset communication, D18 and real-road validation remain open. |
+| 5A | Interactive Google Maps | **Software acceptance closed on 3 December 2026.** 228 distinct passes. Operator verified the renamed APK build and lint, Home branding, keyed tiles, attribution and the current location marker. Remaining [manual map checks](PHASE-5A-MAPS.md#interactive-rendering-verification) are open. |
+| 5B | Destination search and route preview | Software acceptance closed 4 December. Stationary keyed and affected final-revision checks passed. Separate manual and physical checks remain open. See the [Phase 5B operator guide](PHASE-5B-ROUTING.md). |
+| Regional pilot | Local bend candidate builder | Implemented with passing software regression and reproducible OSM output. Independent corridor evidence remains open. See [pilot results](REGIONAL-PILOT-RESULTS.md). |
+| University prototype | Google Maps First with independent study-area overlay | Implementation and focused JVM verification complete. Operator APK, lint, PostGIS and stationary rendering acceptance pending. See the [demo guide](GOOGLE-DEMO-OPERATOR.md). |
+| Prototype revision | Ordinary active-trip interaction and administrator informational hazards | Implemented. Focused standalone JVM and compile checks passed. APK, lint, V6 integration and stationary acceptance remain open. See [active-trip operator guide](ACTIVE-TRIP-MAP-OPERATOR.md). |
+| 5C | Experimental P2P | Awaiting explicit approval. Assess Android compatibility and offline discovery, define an authenticated connection lifecycle and exercise shared admission on a stationary two-device synthetic bench. |
 | 6 | Controlled evaluation and independent safety review | Review stratified results, misses, false cues, lead time, audio/lifecycle behavior, energy and unknown time. Keep the app experimental pending professional validation. |
 
 Python work after Phase 1B is scheduled with the Android feature it validates. Reuse the old 1C–1F criteria where relevant. Local cue replay supports 2D, encounter fixtures and the oracle support 4B, and uncertainty, impairment and benchmarks support 4C and 6. The simulator keeps causal observations and scoring truth separate. Its synthetic tests cannot stand in for Android lifecycle, handset radio, audio or professional road validation.
 
-Google Maps integration can move forward only with separate approval. Its acceptance checks and contractual gate still apply.
+The independent itinerary explorer is deferred. After the university prototype acceptance, the proposed next milestone is the stationary experimental P2P bench, subject to explicit authorization.
 
 ## Required software and external prerequisites
 

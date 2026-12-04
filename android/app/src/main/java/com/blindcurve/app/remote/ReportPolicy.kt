@@ -5,7 +5,7 @@ import java.util.UUID
 
 internal data class ReportContents(
     val latitude: Double, val longitude: Double, val accuracy: Double?,
-    val observedAt: Instant, val description: String?,
+    val observedAt: Instant, val description: String?, val allowDemoPublication: Boolean = false,
 )
 
 internal fun reportRetryDelayMillis(attempt: Int, retryAfterSeconds: Long?): Long {

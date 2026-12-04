@@ -16,7 +16,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.blindcurve.app.R
 import com.blindcurve.app.domain.LocationAccess
 import com.blindcurve.app.domain.TripEndReason
 import com.blindcurve.app.domain.TripState
@@ -59,11 +61,9 @@ internal fun TripControls(
                     Text("Estimated distance ${(trip.estimatedDistanceMeters / 1_000).display(2, " km")}")
                 }
                 if (trip.tracking) {
-                    Text(trip.gps.status.label())
-                    Text("Speed ${trip.gps.fix?.speedKilometersPerHour.display(1, " km/h")}")
-                    Text("Fix age ${trip.gps.fixAgeMillis?.div(1_000.0).display(1, " s")}")
-                    Text("Received cadence ${trip.gps.updatesPerSecond.display(2, " Hz")}")
-                    if (!notificationsVisible) Text("Trip notifications are off. End the trip in BlindCurve.")
+                    if (!notificationsVisible) {
+                        Text(stringResource(R.string.trip_notifications_off, stringResource(R.string.app_name)))
+                    }
                 }
             }
         }

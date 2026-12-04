@@ -1,4 +1,8 @@
-# BlindCurve Android
+# Phadi Maps for Android
+
+[Google Maps setup and rendering verification](../docs/PHASE-5A-MAPS.md)
+
+[Destination search, route previews and Android Places credentials](../docs/PHASE-5B-ROUTING.md)
 
 Phase 2A is the native Kotlin/Compose foundation for `com.blindcurve.app`. It includes Home, Destination search, Report a hazard and Settings, a location permission flow, trip-preview controls and an Android internet status indicator. The interface remains usable without Google credentials. Live vehicle detection is displayed as unavailable.
 

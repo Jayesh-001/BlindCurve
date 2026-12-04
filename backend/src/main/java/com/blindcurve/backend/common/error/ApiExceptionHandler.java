@@ -31,8 +31,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ApiFailure.class)
     ResponseEntity<ProblemDetail> applicationFailure(ApiFailure failure) {
-        return ResponseEntity.status(failure.status())
-                .body(ProblemDetail.forStatusAndDetail(failure.status(), failure.getMessage()));
+        var problem = ProblemDetail.forStatusAndDetail(failure.status(), failure.getMessage());
+        if (failure.code() != null) problem.setProperty("code", failure.code());
+        return ResponseEntity.status(failure.status()).body(problem);
     }
 
     private static ProblemDetail problem(HttpStatusCode status) {

@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.blindcurve.app.domain.GpsStatus
 import com.blindcurve.app.domain.InternetStatus
 import com.blindcurve.app.domain.LocationAccess
+import com.blindcurve.app.platform.AdvisoryAudioPreference
 import com.blindcurve.app.platform.TripRuntime
 import com.blindcurve.app.platform.TripTrackingService
 import com.blindcurve.app.platform.internetStatus
@@ -35,12 +36,12 @@ import com.blindcurve.app.ui.BlindCurveApp
 import com.blindcurve.app.ui.LocationDiagnosticsViewModel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var diagnostics: LocationDiagnosticsViewModel
     private var locationAccess by mutableStateOf(LocationAccess.NONE)
     private var tripNotificationsVisible by mutableStateOf(true)
+    private var audioEnabled by mutableStateOf(true)
     private var resumed = false
     private var startAfterPermission = false
     private val requestTripNotifications = registerForActivityResult(
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        audioEnabled = AdvisoryAudioPreference.enabled(this)
         diagnostics = ViewModelProvider(this, viewModelFactory {
             initializer {
                 LocationDiagnosticsViewModel(TripRuntime.diagnostics(applicationContext))
@@ -76,24 +78,12 @@ class MainActivity : ComponentActivity() {
             val internet by connectivity.collectAsStateWithLifecycle(InternetStatus.CHECKING)
             val gps by diagnostics.diagnostics.collectAsStateWithLifecycle()
             val trip by TripRuntime.session.state.collectAsStateWithLifecycle()
-            val warnings by TripRuntime.warnings.collectAsStateWithLifecycle()
             val backendStatus by backend.status.collectAsStateWithLifecycle()
             LaunchedEffect(internet) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    kotlinx.coroutines.coroutineScope {
-                        launch {
-                            while (backend.http.configured) {
-                                backend.checkHealth()
-                                delay(60_000)
-                            }
-                        }
-                        launch {
-                            backend.hazards.poll(reconnected = internet == InternetStatus.ONLINE)
-                            while (backend.http.configured) {
-                                delay(60_000)
-                                backend.hazards.poll()
-                            }
-                        }
+                    while (backend.http.configured) {
+                        backend.checkHealth()
+                        delay(60_000)
                     }
                 }
             }
@@ -105,19 +95,17 @@ class MainActivity : ComponentActivity() {
                 locationAccess = locationAccess,
                 gps = gps,
                 trip = trip,
-                warnings = warnings,
                 backendStatus = backendStatus,
                 account = backend.account,
-                reports = backend.reports,
-                hazards = backend.hazards,
-                mqttBench = backend.mqttBench,
+                audioEnabled = audioEnabled,
+                setAudioEnabled = ::updateAudioPreference,
                 debugDemoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
                 tripNotificationsVisible = tripNotificationsVisible,
                 startTrip = { startTrip() },
                 startSyntheticTrip = { startTrip(synthetic = true) },
                 endTrip = TripRuntime::stop,
                 startDiagnostics = ::startDiagnostics,
-                stopDiagnostics = diagnostics::stop,
+                stopDiagnostics = ::stopDiagnostics,
                 requestLocation = ::requestLocationPermissions,
                 openPermissionSettings = {
                     val uri = Uri.fromParts("package", packageName, null)
@@ -143,6 +131,16 @@ class MainActivity : ComponentActivity() {
         diagnostics.stop()
         if (TripRuntime.session.state.value.synthetic) TripRuntime.stop()
         super.onPause()
+    }
+
+    private fun updateAudioPreference(enabled: Boolean) {
+        audioEnabled = enabled
+        AdvisoryAudioPreference.set(this, enabled)
+    }
+
+    private fun stopDiagnostics() {
+        startAfterPermission = false
+        diagnostics.stop()
     }
 
     private fun startDiagnostics() {

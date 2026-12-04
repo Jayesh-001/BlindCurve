@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "dehradun-mussoorie",
+  "data_class": "independent_geometric_candidate",
+  "bbox": [78.035, 30.347, 78.115, 30.465],
+  "halo_degrees": 0.017,
+  "endpoints": ["Rajpur, Dehradun", "Library Chowk, Mussoorie"],
+  "crs": "EPSG:32644",
+  "validity": {"kind": "dated_study_edition"},
+  "source": {
+    "namespace": "openstreetmap",
+    "format": "topology_json",
+    "version": "prepare-required",
+    "sha256": "",
+    "path": "roads.topology.json",
+    "license": "ODbL-1.0",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "attribution": "© OpenStreetMap contributors, extract by Geofabrik",
+    "locator": "https://download.geofabrik.de/asia/india/northern-zone.html"
+  }
+}

@@ -1,3 +1,6 @@
+import java.io.StringReader
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -6,6 +9,21 @@ plugins {
 
 val backendUrl = providers.gradleProperty("BC_BACKEND_URL")
     .orElse(providers.environmentVariable("BC_BACKEND_URL"))
+
+val disabledMapsKey = "BLINDCURVE_MAPS_DISABLED"
+val localSecrets = providers.fileContents(rootProject.layout.projectDirectory.file("secrets.properties")).asText.map {
+    Properties().apply { load(StringReader(it)) }
+}
+val mapsKeyPattern = Regex("[A-Za-z0-9_-]{25,100}")
+
+fun mapsKey(name: String): String = providers.environmentVariable(name)
+    .orElse(localSecrets.map { it.getProperty(name, "") })
+    .orElse("").get().trim()
+    .takeIf(mapsKeyPattern::matches) ?: disabledMapsKey
+
+// Android client keys ship in the APK. Apply Cloud app and API restrictions to each signing variant.
+val debugMapsKey = mapsKey("BC_MAPS_API_KEY")
+val releaseMapsKey = mapsKey("BC_MAPS_RELEASE_API_KEY")
 
 fun javaStringLiteral(value: String): String = buildString {
     append('"')
@@ -37,11 +55,19 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField("String", "BC_PLACES_API_KEY", javaStringLiteral(mapsKey("BC_PLACES_API_KEY")))
+            buildConfigField("boolean", "BC_MAPS_CONFIGURED", (debugMapsKey != disabledMapsKey).toString())
+            manifestPlaceholders["blindCurveMapsKey"] = debugMapsKey
             buildConfigField(
                 "String",
                 "BC_BACKEND_URL",
                 javaStringLiteral(backendUrl.orElse("http://127.0.0.1:8080").get()),
             )
+        }
+        release {
+            buildConfigField("String", "BC_PLACES_API_KEY", javaStringLiteral(mapsKey("BC_PLACES_RELEASE_API_KEY")))
+            buildConfigField("boolean", "BC_MAPS_CONFIGURED", (releaseMapsKey != disabledMapsKey).toString())
+            manifestPlaceholders["blindCurveMapsKey"] = releaseMapsKey
         }
     }
 
@@ -78,6 +104,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("com.google.maps.android:maps-compose:6.9.0")
+    implementation("com.google.android.libraries.places:places:5.0.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     debugImplementation("org.eclipse.paho:org.eclipse.paho.mqttv5.client:1.2.5")

@@ -1,6 +1,22 @@
-# BlindCurve product requirements
+# Phadi Maps product requirements
 
-Active requirements for the experimental Android product. Phase 0 retains the numerical gates, independent synthetic scenarios and measurement denominators in its [historical specification](designs/phase-0/SPEC.md). Acceptance evidence is tracked by [milestone](ROADMAP.md).
+## Active delivery scope
+
+The prototype provides Android navigation preview and foreground trip tracking. The delivery sequence adds server-assisted vehicle communication and on-device encounter prediction under the [revised roadmap](ROADMAP.md).
+
+| Surface | Phase 1 behavior |
+| --- | --- |
+| Home | Google Maps, current location and follow controls, entry to destination search, route alternatives with distance and ETA, start/end trip, unavailable vehicle communication and unknown oncoming traffic. |
+| Search | Google Places destination lookup and selection. A route preview remains an explicit authenticated action. |
+| Account | Register, sign in, view account details and sign out. USER, MODERATOR and ADMIN share the ordinary Android experience. Server roles still govern privileged APIs. |
+| Settings | Synthetic advisory audio preference, Wi-Fi settings, backend connectivity and essential GPS diagnostics. GPS diagnostics and an active trip are mutually exclusive owners. |
+| Mark blind curve | Authenticated Home action. Tap the map to place or reposition an in-memory pin and read its coordinates. Confirm independently sourced coordinates and provide a source reference to save. Recent saved markers are visible to other signed-in prototype users. |
+
+Only the independent-coordinate confirmation discloses a marker for storage. A manual marker is an informational point. It has no directed road geometry, verified coverage or warning eligibility. General reporting, moderation, hazard synchronization, the university hazard demo and study overlays are deferred. D18, signed admission, freshness, location privacy and synthetic/live isolation continue to govern future phases. Ordinary trips share no GPS telemetry with peers in Phase 1 and produce no live-road warnings.
+
+## Historical baseline
+
+The following requirements describe prior milestones. Phase 0 retains the numerical gates, independent synthetic scenarios and measurement denominators in its [historical specification](designs/phase-0/SPEC.md). Acceptance evidence is tracked by [milestone](ROADMAP.md).
 
 | ID | Observable behavior | Acceptance check |
 | --- | --- | --- |

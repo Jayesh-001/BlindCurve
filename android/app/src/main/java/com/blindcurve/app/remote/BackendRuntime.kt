@@ -1,6 +1,7 @@
 package com.blindcurve.app.remote
 
 import android.content.Context
+import androidx.work.WorkManager
 import com.blindcurve.app.BuildConfig
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -20,21 +21,18 @@ internal enum class BackendStatus(val label: String) {
 internal class BackendRuntime private constructor(context: Context) {
     val http = BackendHttp(BuildConfig.BC_BACKEND_URL, BuildConfig.DEBUG)
     val account = AccountSession(HttpAccountApi(http), KeystoreAccountVault(context, http.originKey))
-    val mqttBench = MqttBenchRuntime(context, account, http)
-    val reports = ReportRepository(context, account, http)
-    val hazards = HazardSync(context, account, http)
     private val current = MutableStateFlow(if (http.configured) BackendStatus.CHECKING else BackendStatus.UNCONFIGURED)
     val status = current.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     init {
         scope.launch {
-            account.restore()
-            reports.repairSchedule()
-            account.state.collect {
-                account.lease()?.let(reports::schedule)
-                hazards.accountChanged()
+            try {
+                WorkManager.getInstance(context).cancelUniqueWork("report-outbox-repair")
+            } catch (_: IllegalStateException) {
+                // An old queued worker also exits without touching the outbox or network.
             }
+            account.restore()
         }
     }
 

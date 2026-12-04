@@ -30,4 +30,18 @@ Run `python -m simulation.resilience_bench --seed 41` with the signed bench depe
 | Simulated recovery to usable track | ms | 1 | 1322 | 1322 | 1322 | 1322 |
 | Simulated expiry until observed by watchdog | ms | 1 | 8 | 8 | 8 | 8 |
 
-The replay logged 31 accepted and five rejected peer deliveries. Of 261 watchdog ticks, 130 were eligible and 131 unknown. Road digest lookup was hoisted out of the prediction timing loop. Local wall timings vary by run. The new disposable broker measurements emit publish-to-admission observations and restart-to-two-authorized-subscriptions timing in the operator run. Phase 4C has no measured Docker latency, emulator timing, handset timing, playback submission timing or actual audible onset.
+The replay logged 31 accepted and five rejected peer deliveries. Of 261 watchdog ticks, 130 were eligible and 131 unknown. Road digest lookup was hoisted out of the prediction timing loop. Local wall timings vary by run.
+
+### Phase 4C operator run on 3 December 2026
+
+Source transcript `test-logs/regression-20261203-204254-467.log`. The disposable broker ran locally under Docker. The prediction and signature rows measure host wall time within the seed 41 synthetic replay. Simulated delivery uses the scenario clock.
+
+| Operation | Unit | n | Median | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Local MQTT publish to admission | ms | 8 | 3.25455 | 3.781 |
+| Local broker restart to two subscriptions | ms | 1 | 5328.3253 | — |
+| Track lookup and prediction | µs | 339 | 87 | 231.9 |
+| Simulated delivery | ms | 36 | 107.5 | 380 |
+| Standalone signature verification | µs | 82 | 100.95 | 106.6 |
+
+The operator replay accepted 31 peer observations and rejected five. It recorded 130 eligible and 131 unknown watchdog ticks. The restart timing is one observation. Broker latency comes from eight local observations. The replay exercises synthetic input and supplies no field recall, physical GPS or radio timings, emulator prediction performance, handset performance, playback submission, or audible onset evidence.

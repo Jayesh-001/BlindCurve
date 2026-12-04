@@ -18,6 +18,19 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class HazardWireTest {
+    @Test fun publishedPresentationCannotSurvivePermitChangeExpiryOrWithdrawal() {
+        val decoded = decodeHazardSnapshot(snapshot(), SCOPE)
+        val region = AdmittedRegion("owner", "permit", decoded, 20)
+        val pins = com.blindcurve.app.ui.publishedPins(region, "owner", "permit", 19)
+        assertEquals(com.blindcurve.app.ui.PinKind.PUBLISHED, pins.single().kind)
+        assertEquals(emptyList<Any>(), com.blindcurve.app.ui.publishedPins(region, "owner", "new-permit", 19))
+        assertEquals(emptyList<Any>(), com.blindcurve.app.ui.publishedPins(region, "other", "permit", 19))
+        assertEquals(emptyList<Any>(), com.blindcurve.app.ui.publishedPins(region, null, "permit", 19))
+        assertEquals(emptyList<Any>(), com.blindcurve.app.ui.publishedPins(region, "owner", "permit", 20))
+        val withdrawn = decodeHazardSnapshot(snapshot("", "", version = 8), SCOPE)
+        assertEquals(emptyList<Any>(), com.blindcurve.app.ui.publishedPins(region.copy(snapshot = withdrawn), "owner", "permit", 19))
+    }
+
     @Test fun mapsValidUnknownCoverageFromExactEwkbToLocalGeometry() {
         val points = listOf(GeoPoint(43.0, 8.0), GeoPoint(43.0, 8.002), GeoPoint(43.003, 8.002))
         val decoded = decodeHazardSnapshot(snapshot(road(points = points)), SCOPE)

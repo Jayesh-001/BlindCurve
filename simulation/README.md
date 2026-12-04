@@ -1,4 +1,4 @@
-# BlindCurve simulation
+# Phadi Maps simulation
 
 Phase 1A provides one synthetic hairpin on a local east/north plane, measured in metres. Use Python 3.13 from the repository root. The geometry module uses the standard library. Matplotlib renders the static PNG and pytest runs the geometry suite.
 

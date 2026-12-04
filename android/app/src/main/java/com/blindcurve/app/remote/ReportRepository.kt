@@ -52,6 +52,7 @@ internal class ReportRepository(
         accuracy: Double,
         observedAtMillis: Long,
         description: String,
+        allowDemoPublication: Boolean = false,
     ) {
         requireActive(lease)
         if (!isUuid(id) || latitude !in -90.0..90.0 || longitude !in -180.0..180.0 || accuracy !in 0.001..50.0 ||
@@ -60,8 +61,9 @@ internal class ReportRepository(
         val body = JSONObject().put("clientReportId", id).put("hazardType", "BLIND_TURN")
             .put("latitude", latitude).put("longitude", longitude).put("horizontalAccuracyMeters", accuracy)
             .put("observedAt", Instant.ofEpochMilli(observedAtMillis).toString())
-            .put("description", description.trim().takeUnless(String::isEmpty) ?: JSONObject.NULL).toString()
-        val row = LocalReport(key(lease), id, observedAtMillis, body)
+            .put("description", description.trim().takeUnless(String::isEmpty) ?: JSONObject.NULL)
+        if (allowDemoPublication) body.put("allowDemoPublication", true)
+        val row = LocalReport(key(lease), id, observedAtMillis, body.toString())
         database.withTransaction {
             requireActive(lease)
             if (dao.insert(row) == -1L) {
@@ -231,11 +233,8 @@ internal class ReportRepository(
 }
 
 class ReportSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result {
-        val runtime = BackendRuntime.get(applicationContext)
-        runtime.account.restore()
-        return if (runtime.reports.sendPending(inputData.getString("owner"))) Result.success() else Result.retry()
-    }
+    // Previously queued work may run after an in-place upgrade. Preserve its Room rows.
+    override suspend fun doWork(): Result = Result.success()
 }
 
 private data class ServerReport(
@@ -261,10 +260,11 @@ private fun decodeReport(json: JSONObject): ServerReport {
     val status = json.get("status") as String
     val revision = json.get("revision")
     require(isUuid(id) && isUuid(clientId) && json.get("hazardType") == "BLIND_TURN")
-    require(status in setOf("PENDING", "UNDER_REVIEW", "NEEDS_EVIDENCE", "REVIEWED", "REJECTED", "WITHDRAWN"))
+    require(status in setOf("PENDING", "UNDER_REVIEW", "NEEDS_EVIDENCE", "REVIEWED", "REJECTED", "VERIFIED", "WITHDRAWN"))
     require(revision is Int && revision >= 0)
     val contents = decodeContents(json)
-    return ServerReport(id, clientId, status, revision, contents.observedAt.toEpochMilli(), contents)
+    val presentation = if (json.optBoolean("demoReport")) "DEMO_SUBMITTED" else status
+    return ServerReport(id, clientId, presentation, revision, contents.observedAt.toEpochMilli(), contents)
 }
 
 private fun matchesPayload(body: String, contents: ReportContents): Boolean =
@@ -275,6 +275,7 @@ private fun decodeContents(json: JSONObject): ReportContents = ReportContents(
     if (json.isNull("horizontalAccuracyMeters")) null else (json.get("horizontalAccuracyMeters") as Number).toDouble(),
     Instant.parse(json.get("observedAt") as String),
     if (json.isNull("description")) null else json.get("description") as String,
+    json.optBoolean("allowDemoPublication"),
 )
 
 private inline fun <T> parseReportJson(block: () -> T): T? = try {

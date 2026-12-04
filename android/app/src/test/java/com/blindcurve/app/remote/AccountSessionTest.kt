@@ -191,6 +191,32 @@ class AccountSessionTest {
         }
     }
 
+    @Test fun cancellingPassivePinReadLetsTokenRotationFinish() = runBlocking {
+        withTimeout(3_000) {
+            val started = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            val readCompleted = CompletableDeferred<Unit>()
+            val api = FakeApi().apply {
+                onRefresh = { started.complete(Unit); finish.await() }
+                onRequest = { token ->
+                    if (token == "access1") 401 else { readCompleted.complete(Unit); 200 }
+                }
+            }
+            val vault = FakeVault()
+            val session = signedIn(api, vault)
+            val lease = checkNotNull(session.lease())
+            val screen = launch {
+                session.authorizedRead(lease, com.blindcurve.app.ui.INFORMATIONAL_FEED_PATH)
+            }
+            started.await()
+            screen.cancelAndJoin()
+            finish.complete(Unit)
+            readCompleted.await()
+            assertTrue(session.isCurrent(lease))
+            assertEquals("refresh2", vault.record?.refresh)
+        }
+    }
+
     private suspend fun signedIn(api: FakeApi, vault: FakeVault) = AccountSession(api, vault).apply {
         restore()
         login("test@example.test", "secret password")
@@ -222,12 +248,14 @@ class AccountSessionTest {
         var revokeAcknowledged = true
         var onRequest: suspend (String) -> Int = { 200 }
         var onLogout: (suspend () -> Boolean)? = null
+        var onRefresh: (suspend () -> Unit)? = null
         override suspend fun register(email: String, displayName: String, password: String) = Unit
         override suspend fun login(email: String, password: String) = TokenPair("access1", "refresh1")
         override suspend fun profile(access: String) = profile
         override suspend fun logout(token: String) = onLogout?.invoke() ?: revokeAcknowledged
         override suspend fun refresh(token: String): TokenPair {
             rotations++
+            onRefresh?.invoke()
             refreshError?.let { throw it }
             return TokenPair("access2", "refresh2")
         }

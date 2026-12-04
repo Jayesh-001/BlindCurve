@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$PythonPath)
+param([string]$PythonPath, [switch]$SimulationOnly)
 
 . "$PSScriptRoot/test-tools.ps1"
 
@@ -8,7 +8,9 @@ try {
     $python = Resolve-TestPython -PythonPath $PythonPath
     Assert-TestPython -Python $python
     Write-Host "Simulation test directory: $(Get-Location)"
-    Invoke-TestPython -Python $python -PythonArguments @('-m', 'pytest')
+    $arguments = @('-m', 'pytest')
+    if ($SimulationOnly) { $arguments += 'simulation/tests' }
+    Invoke-TestPython -Python $python -PythonArguments $arguments
     if ($LASTEXITCODE -ne 0) { throw "pytest failed with exit code $LASTEXITCODE." }
     Write-Host 'PASS Python simulation'
     exit 0

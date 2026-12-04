@@ -99,7 +99,9 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain api(HttpSecurity http) throws Exception {
+    SecurityFilterChain api(HttpSecurity http,
+            @Value("${BC_ROUTES_PER_ACCOUNT_PER_MINUTE:4}") int routeAccountLimit,
+            @Value("${BC_ROUTES_PER_MINUTE:30}") int routeGlobalLimit) throws Exception {
         var authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("roles");
         authorities.setAuthorityPrefix("ROLE_");
@@ -118,7 +120,8 @@ public class SecurityConfiguration {
                                 "/api/v1/road-geometries/{id}", "/api/v1/hazard-datasets/current",
                                 "/api/v1/hazard-datasets/changes")
                             .hasAnyRole("USER", "MODERATOR", "ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/hazard-reports")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/hazard-reports", "/api/v1/routes/preview",
+                                "/api/v1/blind-curve-marks")
                             .hasAnyRole("USER", "MODERATOR", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/mqtt/bench/scopes",
                                 "/api/v1/mqtt/bench/scopes/{scope}/join")
@@ -129,24 +132,29 @@ public class SecurityConfiguration {
                             .hasAnyRole("USER", "MODERATOR", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/moderation/reports",
                                 "/api/v1/moderation/reports/{id}", "/api/v1/moderation/reports/{id}/candidates")
-                            .hasAnyRole("MODERATOR", "ADMIN")
+                            .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/moderation/reports/{id}/decisions")
-                            .hasAnyRole("MODERATOR", "ADMIN")
+                            .hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/informational-pins/**", "/api/v1/admin/informational-pins")
+                            .hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/informational-pins", "/api/v1/blind-curve-marks")
+                            .hasAnyRole("USER", "MODERATOR", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/road-geometries",
                                 "/api/v1/admin/hazards", "/api/v1/admin/hazards/{id}/withdraw")
                             .hasRole("ADMIN")
                         .anyRequest().denyAll())
-                .addFilterAfter(new RequestLimits(), AuthorizationFilter.class)
+                .addFilterAfter(new RequestLimits(routeAccountLimit, routeGlobalLimit), AuthorizationFilter.class)
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(converter))
                         .authenticationEntryPoint((req, res, ex) -> unauthorized(res)))
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((req, res, ex) -> unauthorized(res))
-                        .accessDeniedHandler((req, res, ex) -> RequestLimits.problem(res, 403, "Access denied.")))
+                        .accessDeniedHandler((req, res, ex) ->
+                                RequestLimits.problem(res, 403, "ACCOUNT_AUTHORIZATION_DENIED", "Access denied.")))
                 .build();
     }
 
     private static void unauthorized(HttpServletResponse response) throws java.io.IOException {
         response.setHeader("WWW-Authenticate", "Bearer");
-        RequestLimits.problem(response, 401, "Authentication required.");
+        RequestLimits.problem(response, 401, "AUTHENTICATION_REQUIRED", "Authentication required.");
     }
 }
