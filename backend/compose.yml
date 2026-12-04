@@ -33,7 +33,7 @@ services:
     image: blindcurve-mqtt-bench:2.0.23
     networks: [mqtt-bench]
     ports:
-      - "127.0.0.1:${BC_MQTT_PORT:-8883}:8883"
+      - "${BC_MQTT_BIND:-127.0.0.1}:${BC_MQTT_PORT:-8883}:8883"
     volumes:
       - type: bind
         source: "${BC_MQTT_BENCH_DIR:-${LOCALAPPDATA:-./.mqtt-disabled}/BlindCurve/mqtt-bench}/tls"

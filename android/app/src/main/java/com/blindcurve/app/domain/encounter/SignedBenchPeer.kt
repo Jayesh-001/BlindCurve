@@ -8,6 +8,12 @@ import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 internal data class BenchClock(val version: Long, val lowOffset: Long, val highOffset: Long, val expiry: Long)
+internal data class SyntheticPeerObservation(
+    val origin: String, val sequence: Long, val captureEarliest: Long, val captureLatest: Long,
+    val eligibleUntil: Long, val stationLowMm: Long, val stationHighMm: Long, val direction: Int?,
+    val speedMilliMps: Int?, val uncertaintyMm: Long,
+)
+
 internal data class PeerDiagnostics(val upperAgeMs: Long?, val clockWidthMs: Long, val rejected: Int, val expired: Int)
 
 /** Single-owner admission for a privately provisioned synthetic peer. Never accepts live location. */
@@ -24,6 +30,7 @@ internal class SignedBenchPeer(
     val topic = "bc/v1/$scope/$peer"
     private val key = publicKey(rawKey)
     private val history = ArrayDeque<Sample>()
+    private var latest: Sample? = null
     private var sequence = 0L
     private var capture = -1L
     private var lastNow = -1L
@@ -68,6 +75,7 @@ internal class SignedBenchPeer(
             if (history.size == 32) history.removeFirst()
             history.addLast(payload)
         }
+        latest = payload
         sequence = payload.sequence
         capture = payload.capture
         return true
@@ -94,7 +102,18 @@ internal class SignedBenchPeer(
             sign, last.capture + clock.lowOffset, last.capture + clock.highOffset, deadline(last))
     }
 
-    fun disconnected() = history.clear()
+    fun observation(now: Long): SyntheticPeerObservation? {
+        if (!operational(now)) return null
+        val sample = latest?.takeIf { fresh(it, now) } ?: return null
+        return SyntheticPeerObservation(peer, sample.sequence, sample.capture + clock.lowOffset,
+            sample.capture + clock.highOffset, minOf(deadline(sample), sample.capture + clock.lowOffset + 1001),
+            sample.lo, sample.hi, sample.direction, sample.speed, sample.uncertainty)
+    }
+
+    fun disconnected() {
+        history.clear()
+        latest = null
+    }
 
     fun diagnostics(now: Long): PeerDiagnostics = PeerDiagnostics(
         history.lastOrNull()?.takeIf { !retired && now >= lastNow && fresh(it, now) }
@@ -135,11 +154,11 @@ internal class SignedBenchPeer(
             expiry - acquired !in 1..2000 || lo < 0 || hi < lo || hi > (road.length * 1000).toLong()
         ) return null
         return Sample(fields.getValue("scope").removeSurrounding("\""), fields.getValue("origin").removeSurrounding("\""),
-            seq, acquired, expiry, lo, hi, number("direction")?.toInt(), number("speed_milli_mps")?.toInt())
+            seq, acquired, expiry, lo, hi, number("direction")?.toInt(), number("speed_milli_mps")?.toInt(), requireNotNull(number("horizontal_uncertainty_mm")))
     }
 
     private data class Sample(val scope: String, val origin: String, val sequence: Long, val capture: Long,
-        val expiry: Long, val lo: Long, val hi: Long, val direction: Int?, val speed: Int?)
+        val expiry: Long, val lo: Long, val hi: Long, val direction: Int?, val speed: Int?, val uncertainty: Long)
 
     companion object {
         fun platformAvailable(): Boolean = try {

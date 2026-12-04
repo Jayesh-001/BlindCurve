@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -108,7 +107,7 @@ internal fun AccountScreen(session: AccountSession) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -179,7 +178,7 @@ internal fun AccountScreen(session: AccountSession) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     enabled = !busy,
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keepFocusedFieldVisible(),
                 )
                 if (registering) {
                     OutlinedTextField(
@@ -188,7 +187,7 @@ internal fun AccountScreen(session: AccountSession) {
                         label = { Text("Display name") },
                         enabled = !busy,
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().keepFocusedFieldVisible(),
                     )
                 }
                 OutlinedTextField(
@@ -214,7 +213,7 @@ internal fun AccountScreen(session: AccountSession) {
                     },
                     enabled = !busy,
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().keepFocusedFieldVisible(),
                 )
                 Button(
                     onClick = {

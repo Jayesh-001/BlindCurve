@@ -8,3 +8,4 @@ simulation/output/
 /.idea/caches/
 /.idea/deviceManager.xml
 /regional-output/
+/android/app/src/debug/assets/mqtt-bench-endpoint.txt

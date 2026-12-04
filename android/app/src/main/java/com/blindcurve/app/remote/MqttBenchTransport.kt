@@ -21,8 +21,8 @@ internal val benchKey = Regex("[0-9a-f]{64}")
 /** Bench credentials remain in memory and are never formatted for diagnostics. */
 internal class BenchCredentials(
     val scope: String,
-    origin: String,
-    peerOrigin: String,
+    val origin: String,
+    val peerOrigin: String,
     val username: String,
     val password: String,
     val expiresAt: Long,
@@ -45,7 +45,11 @@ internal fun benchAuthorizationEnded(reason: Int): Boolean =
 internal interface BenchLink : AutoCloseable {
     suspend fun connect()
     fun state(): BenchLinkState
+    fun receive(): BenchPacket? = null
+    suspend fun send(payload: ByteArray) = Unit
 }
+
+internal class BenchPacket(val topic: String, val payload: ByteArray)
 
 /** Owns one connection at a time. A disconnected or canceled link has no buffered observations. */
 internal class MqttBenchTransport(
@@ -58,6 +62,8 @@ internal class MqttBenchTransport(
     suspend fun run(
         credentials: BenchCredentials,
         allowed: () -> Boolean,
+        onTick: suspend (BenchLink) -> Unit = {},
+        onDisconnect: () -> Unit = {},
         publish: (MqttBenchStatus) -> Unit,
     ) {
         val wallNow = unixMillis()
@@ -100,15 +106,29 @@ internal class MqttBenchTransport(
                     if (!allowed() || !validLease()) return@use
                     if (link.state() == BenchLinkState.CONNECTED) publish(MqttBenchStatus.AUTHENTICATED)
                     while (allowed() && validLease() && link.state() == BenchLinkState.CONNECTED) {
+                        try {
+                            onTick(link)
+                        } catch (error: IOException) {
+                            if (link.state() == BenchLinkState.REVOKED) {
+                        publish(MqttBenchStatus.EXPIRED)
+                        return
+                    }
+                            throw error
+                        }
                         pause(minOf(100, (deadline - monotonicMillis()).coerceAtLeast(1)))
                     }
-                    if (link.state() == BenchLinkState.REVOKED) throw BenchRejected()
+                    if (link.state() == BenchLinkState.REVOKED) {
+                        publish(MqttBenchStatus.EXPIRED)
+                        return
+                    }
                 }
             } catch (_: BenchRejected) {
                 publish(MqttBenchStatus.EXPIRED)
                 return
             } catch (_: IOException) {
                 // No subscriptions or retained observations survive this connection.
+            } finally {
+                onDisconnect()
             }
             if (allowed() && validLease() && attempts < MAX_ATTEMPTS) {
                 publish(MqttBenchStatus.UNAVAILABLE)

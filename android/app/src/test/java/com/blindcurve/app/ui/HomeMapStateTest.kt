@@ -29,6 +29,23 @@ class HomeMapStateTest {
         assertEquals(MapAvailability.OFFLINE, mapAvailability(true, InternetStatus.UNAVAILABLE, false))
     }
 
+    @Test fun onlineMapOpensImmediatelyAndOfflineRenderingNeedsCachedMarks() {
+        assertTrue(MapAvailability.AVAILABLE.canRender(false))
+        assertTrue(MapAvailability.OFFLINE.canRender(true))
+        assertFalse(MapAvailability.OFFLINE.canRender(false))
+        assertFalse(MapAvailability.DISABLED.canRender(true))
+    }
+
+    @Test fun enteringMarkingSuspendsFollowAndLateGpsCannotResetViewport() {
+        val camera = MapCameraPolicy()
+        camera.recenter(fix.position)
+        camera.browse()
+        assertFalse(camera.acceptFrame("route selected earlier", activeTrip = true))
+        assertEquals(LocationCameraAction.HOLD, camera.location(null, keepInView = false))
+        assertEquals(LocationCameraAction.HOLD, camera.location(GeoPoint(14.0, 81.0), keepInView = false))
+        assertFalse(camera.acceptFrame("route selected earlier", activeTrip = false))
+    }
+
     @Test fun loadTimeoutIgnoresLateCallbacksAndNewAttemptCanRender() {
         val timedOut = MapLoad.LOADING.update(rendered = false)
         assertEquals(MapLoad.UNAVAILABLE, timedOut)
@@ -116,7 +133,7 @@ class HomeMapStateTest {
         val camera = MapCameraPolicy()
         assertEquals(LocationCameraAction.HOLD, camera.location(null, keepInView = false))
         assertEquals(LocationCameraAction.INITIALIZE, camera.location(fix.position, keepInView = false))
-        assertEquals(LocationCameraAction.FOLLOW, camera.location(fix.position, keepInView = false))
+        assertEquals(LocationCameraAction.HOLD, camera.location(fix.position, keepInView = false))
         assertTrue(camera.acceptFrame("route A", activeTrip = false))
         assertEquals(LocationCameraAction.HOLD, camera.location(fix.position, keepInView = false))
         assertFalse(camera.acceptFrame("route A", activeTrip = false))

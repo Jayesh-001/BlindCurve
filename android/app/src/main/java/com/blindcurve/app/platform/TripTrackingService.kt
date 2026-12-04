@@ -1,6 +1,7 @@
 package com.blindcurve.app.platform
 
 import android.Manifest
+import com.blindcurve.app.remote.BackendRuntime
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -116,6 +117,11 @@ class TripTrackingService : Service() {
             return START_NOT_STICKY
         }
 
+        scope.launch {
+            BackendRuntime.get(applicationContext).mqttBench.trackTrip(id) {
+                session.state.value.let { it.id == id && it.tracking && !it.synthetic }
+            }
+        }
         tracking = scope.launch {
             try {
                 val tracker = TripRuntime.tracker(applicationContext)

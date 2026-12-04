@@ -1,8 +1,90 @@
 # Progress
 
+## Keyboard and coordinate copying
+
+MainActivity uses adjustResize. The navigation layout consumes the Scaffold padding and applies keyboard insets once. Search, account, settings and marking fields scroll inside the resulting viewport and bring focused fields into view. The marking panel can occupy the available space above the keyboard while the existing Home map remains mounted. Dismissing the keyboard restores the normal panel size.
+
+Coordinate copy and paste use plain numerical text. Pasted coordinates in a fresh draft use the existing source-reference and confirmation flow. The app neither writes nor reads clipboard provenance metadata. Existing map selections and direct GPS capture retain their own save rules.
+
+
+Standalone Android compilation and 38 focused JVM tests passed after removing clipboard provenance detection. Gradle could not open its wrapper cache lock, and ADB could not start its daemon. Gradle lint and the handset keyboard, small-screen and large-font checks remain open.
+
+## Home map blind-curve selection
+
+Mark blind curve now opens an inline selection mode on the Phase 6A Home map. The same renderer, camera and map theme stay mounted when selecting, cancelling or saving. The input and actions occupy a bounded bottom panel separate from map gestures. A new map tap updates the existing selection marker. A valid pasted or GPS point can be brought into view once while the map is idle. Automatic follow and route framing are suspended during marking.
+
+Home opens the map immediately, starts foreground location display with existing permission and provides a stop action. Browsing and map pin selection work without location permission. The first eligible fix can initialize an untouched camera once. A manually browsed viewport stays in memory across permission and GPS changes within the app session. At a fresh launch without a previous viewport or fix, the initial view is regional. The nonblocking driver notice remains. Save provenance, V10, D18 and synthetic/live isolation are unchanged.
+
+
+Standalone Android compilation and 38 focused JVM tests passed. The Gradle wrapper cache lock blocked the Gradle test and lint run. APK packaging and OnePlus gesture verification remain open.
+
+## Combined blind-curve coordinate entry
+
+Mark blind curve accepts one latitude-and-longitude field and moves the preview marker when the pair is valid. Copying a Google-derived point includes a preview provenance tag. Editing a map tap or pasting tagged coordinates keeps the result preview-only. Independently sourced coordinates still require a source reference and confirmation, and the accepted device GPS path is unchanged.
+
+Direct persistence of an unedited Google map tap is off by default. Once provider permission is documented, set BC_GOOGLE_MAP_PIN_PERSISTENCE=true in the environment for both the Android build and the local Spring Boot launcher. The server records Google provenance in the existing V10 source reference. No schema change is required. The existing Home refresh follows a successful or duplicate save. This capability is separate from D18 and the encounter predictor.
+
+Standalone Android compilation and 22 focused JVM tests passed. Maven passed all 3 focused backend tests for the map-pin policy and V10 duplicate response. APK packaging and handset UI verification remain open.
+
+## Blind-curve marking workflow
+
+The operator confirmed working backend connectivity from the physical handset over the hotspot. Two-handset acceptance remains open.
+
+Mark blind curve now leads with device GPS. An accepted fix fills both fields and can be saved and shared with a single confirmation, using the built-in GPS source reference. Map taps still place and reposition a preview pin. The project has no approved persistence path for those Google-derived positions. The separate independent-entry option remains available. A successful or duplicate save returns to Home and reloads the shared markers through the existing revision trigger. V10 duplicate handling, D18 and predictor separation remain in force.
+
+Standalone Android Kotlin compilation and 22 focused JVM tests passed. The Gradle wrapper cache lock blocked packaging and lint in this runner. Verify the GPS save and Home refresh on the updated handset build.
+
+## Phase 4 - MQTT readiness certificate identity
+
+The LAN MQTT leaf now includes the hotspot IPv4 and container loopback. Reuse and new issuance verify both identities. The Docker probe still requires anonymous CONNACK 135 and now reports failure classes without raw client output. In Windows PowerShell 5.1, a disposable SAN regression isolated from sandbox ACL interception verified MQTT-only renewal of the old LAN-only leaf, preserved both CA fingerprints and the HTTPS leaf, accepted both broker IPs, rejected the handset IP and reused the corrected leaf. Docker API permissions blocked live readiness verification. The installed APK retains its existing trust.
+
+## Phase 4 - Hotspot certificate rotation startup fix
+
+The operator confirmed hotspot APK build and lint, OnePlus installation, hotspot connectivity and a single-phone firewall rule for 192.168.137.33 on the Public profile. Windows PowerShell 5.1 reproduced the old NativeCommandError on the expected OpenSSL IP mismatch. Native probes now capture stderr locally and branch on exit status. A non-elevated 5.1 run in a disposable directory verified both leaf rotations, unchanged CA fingerprints, wrong-IP and cross-CA rejection and same-IP reuse. The ACL update writes only the DACL and checks that it persisted before issuing keys. The sandbox intercepted the DACL write on the disposable directory, so the final ACL persistence check and live startup remain for normal Windows PowerShell. The installed APK still trusts the existing roots.
+
+## Hotspot configuration and documentation recovery
+
+The top-level HANDOFF.md now points to the complete operator handoff under docs. The launcher detected the active Windows hotspot at 192.168.137.1. Its startup checks an operator-approved firewall rule for one or two explicitly listed handset IPs. The same LAN debug APK can use a different private IPv4 through Settings after the trip ends. HTTPS and MQTT use the selected host on their separate TLS ports and keep separate persistent trust roots. New leaf certificates are issued as the address changes or the leaves approach expiry. Android session storage remains separated by backend origin. See the [hotspot handoff](HANDOFF.md#current-boundary---phase-4-physical-handset-lan) for commands.
+
+Standalone compilation of all 69 debug Kotlin files and 70 focused JVM tests passed. The OpenSSL rotation check verified both new IP SANs, stable independent CA fingerprints, rejection of the previous IP and cross-service trust, and reuse of valid certificates on the same IP. Compose resolution confirmed MQTT binds to the hotspot and PostgreSQL stays on loopback. PowerShell syntax and whitespace checks passed. The Gradle wrapper cache lock blocked packaging and lint in this runner. Real listener health, the firewall rule and handset installs remain operator checks.
+
+Physical two-phone acceptance remains pending. D18, synthetic/live isolation, TLS verification and PostgreSQL loopback binding are preserved.
+
+## Phase 6A - Application usability and delivery preparation
+
+Home now gives Google Maps the main viewport, with destination search above it and a bounded bottom panel for trip controls, route distance and ETA, and nearby curve counts. Trips display fresh GPS speed when available, elapsed time, estimated distance, MQTT state and fresh bench peer count. An eligible synthetic warning stays above the panel's scroll area and is scoped to the current trip and account lease. Detailed connectivity and GPS diagnostics remain in Settings.
+
+The marking screen prioritizes GPS and map preview, keeps independent entry editable and uses the existing save workflow. Cached markers and online Google Maps consent are separate. D18, coordinate provenance, the prediction algorithm, MQTT admission, TLS settings and foreground GPS ownership are preserved.
+
+The [focused review](designs/phase-6a-ui-review.md) identified three issues addressed in code. Standalone compilation of all 67 debug Kotlin source files and 54 focused JVM tests passed. The transcript is in test-logs/phase6a-ui.log. UTF-8 and working-tree whitespace checks passed. The Windows runner could not acquire the Gradle wrapper lock or connect to the isolated retry's Gradle daemon. The [emulator handoff](HANDOFF.md#phase-6a-emulator-verification) gives the focused build, tests, lint and install command and the remaining visual checks.
+
+The operator confirmed Phase 4 LAN implementation, certificate preparation, APK build and lint. Phase 4 and Phase 5 physical acceptance remain pending because the second handset is unavailable. Phase 6A does not close either gate.
+
+## Phase 4 - Physical handset LAN integration
+
+**PARTIAL PASS.** The resumed checkpoint preserves the uncommitted Phase 1–3 implementation and earlier Phase 4 LAN wiring. Wi-Fi IPv4 `192.168.1.5` was independently identified from the Windows default route. The operator confirmed the Phase 3 signed broker regression. The existing broker XML reports one passing case. The prior Android Gradle reports show 46 passing focused JVM cases, a packaged Phase 3 debug APK and lint with 0 errors and 29 warnings. These are earlier evidence, and overlapping standalone reruns are counted separately by run rather than added as new cases.
+
+The resumed work separates REST and MQTT trust roots, adds a public-only debug asset allowlist and checks the scope of the operator-approved Windows Firewall rule. The launcher stops the broker that it started when Spring exits and preserves the existing PostGIS volume. Compose resolution confirmed MQTT on `192.168.1.5:8883` and PostgreSQL on `127.0.0.1:5432`. OpenSSL verified both IP-specific certificates, rejected each leaf under the other protocol's CA and rejected a wrong IP. Spring Boot bound the exact LAN address, port and PEM TLS settings in an isolated property-binding check. The Phase 4 standalone Android recompilation passed 42 focused JVM tests. PowerShell parsing and the working-tree whitespace check passed.
+
+The [focused review](designs/phase-4-lan-review.md) returned startup cleanup and trust-separation findings before its session stopped. Both findings were addressed. The runner could not acquire the Gradle wrapper cache lock, reach the Docker engine pipe or start the ADB daemon. The existing APK in that earlier runner checkpoint was from Phase 3. The operator subsequently confirmed Phase 4 LAN certificate preparation, APK build and lint. Running HTTPS and broker from the handsets, both handset installs, live handset Maps/Places access and audible cue remain open. Windows Firewall settings were left for operator approval. Follow the [LAN handoff](HANDOFF.md#current-boundary---phase-4-physical-handset-lan). Gate Phase 5 on the stationary two-phone connectivity checklist.
+
+## Phase 3 - Local encounter prediction integration
+
+The operator confirmed the signed synthetic MQTT broker test for Phase 2. Physical two-device acceptance is still open. Phase 3 connects the explicit debug bench's own fixture track and the admitted MQTT peer track to the existing Kotlin predictor. The current cache retains only eligible observations during a transport interruption. Expiry, revocation, consent withdrawal, account change and trip stop clear warning eligibility. The visual status and the one-onset offline synthetic cue are isolated from normal traffic, GPS and D18 inputs.
+
+The [focused Goldfish review](designs/phase-3-mqtt-encounter-review.md) led to separating interrupted-link evidence from new-link derivation history, preserving terminal revocation across I/O failures and using coherent capture-time fixture positions. Standalone Kotlin compilation and 46 focused Android JVM tests passed, including paired signed delivery, reconnect isolation and terminal revocation. The existing Python suites passed 23 encounter and 35 MQTT tests. This runner's Gradle wrapper lock blocked the Android APK and lint verification, and Docker pipe permissions blocked rerunning the disposable broker. The [Phase 3 handoff](HANDOFF.md#phase-3-checkpoint---local-encounter-integration) records the verification command, two-emulator acceptance and Phase 4 handset setup. On-device warning and audible onset are unverified.
+
+## Phase 2 - MQTT vehicle communication, 4 December 2026
+
+The operator confirmed the Phase 1 seven-stage regression and latest Android build, lint and APK installation. Phase 2 implements a debug-only, explicitly paired MQTT exchange using two signed-in accounts. Both Android clients use the existing enrollment and broker grant, publish only existing synthetic fixture templates under ephemeral Ed25519 keys, verify their exact assigned peer and retain the latest eligible observation in memory. The Android cache bounds the number of origins, and the broker still assigns one peer per scope. Trip end, consent withdrawal, disconnect, account change and lease or observation expiry remove eligibility. Live traffic stays unknown, and D18 continues to govern predictor inputs.
+
+The [focused Goldfish review](designs/phase-2-mqtt-review.md) led to a process-monotonic timing sample, the one-second MQTT expiry property and key-bound cleanup after ambiguous enrollment. The updated backend package built successfully. The backend unit suite passed all 19 tests after adding the abandonment regression. The standalone Android compile and 40 focused JVM tests passed, and the final trip ownership guard compiled, and the existing Python MQTT suite passed all 35 tests. Docker pipe permissions blocked disposable broker integration. The Gradle wrapper lock blocked the new Android APK and lint here. Two-emulator Android exchange and runtime continuity remain operator acceptance checks.
+
+Use [the Phase 2 handoff](HANDOFF.md#phase-2-checkpoint---mqtt-vehicle-communication) for verification and the stationary walkthrough. Phase 4 physical installation remains pending.
+
 ## Phase 1 — Application simplification, 4 December 2026
 
-**Implementation complete. Operator acceptance open.** The operator authorized Phase 1 of the revised six-phase roadmap, including manual blind-curve marking. Home, Search, Account and Settings share one navigation and account flow. Ordinary trips use the existing foreground location owner. Live communication and detection display unavailable and traffic remains unknown. The debug signed encounter and offline audio remain available with a Settings preference.
+**Implementation complete.** The operator authorized Phase 1 of the revised six-phase roadmap, including manual blind-curve marking. Home, Search, Account and Settings share one navigation and account flow. Ordinary trips use the existing foreground location owner. Live communication and detection display unavailable and traffic remains unknown. The debug signed encounter and offline audio remain available with a Settings preference.
 
 General report and staff routes, study overlays and download controls are disconnected from the app. Hazard polling and the old report-sending worker are disabled. Legacy work can finish as a no-op and the periodic repair is canceled. Old Room data, server APIs and roles, Flyway V1–V9, the Python and Kotlin predictors, the MQTT bench and signed observation code remain in the project. Phase 1 has no live telemetry publishing or live-road warning path.
 
@@ -16,7 +98,25 @@ Mark blind curve reuses temporary pin placement. The authenticated local API sto
 | Signed MQTT protocol | 35 passed. Docker host permission blocked the isolated Mosquitto acceptance run. |
 | PostGIS, instrumentation and keyed walkthrough | Docker engine pipe and ADB restrictions blocked execution. The new PostGIS case compiled and awaits execution. The Gradle wrapper lock and offline daemon socket blocked APK packaging and lint. No keyed Maps, Places, Routes, navigation or physical device pass is claimed for this revision. |
 
-The first consolidated attempt is retained in `test-logs/regression-20261204-170239-873.log`. The final standalone Android result is in `test-logs/phase1/standalone-junit-final.log`. Follow the [operator handoff](HANDOFF.md#consolidated-verification) for the acceptance command, keyed APK installation and manual evidence. D18, two-phone communication, handset audio and real-road validation remain open. Phase 2 has not been authorized.
+The first consolidated attempt is retained in `test-logs/regression-20261204-170239-873.log`. The final standalone Android result is in `test-logs/phase1/standalone-junit-final.log`. Follow the [operator handoff](HANDOFF.md#consolidated-verification) for the acceptance command, keyed APK installation and manual evidence. D18, two-phone communication, handset audio and real-road validation remain open. Phase 2 authorization was pending at this checkpoint.
+
+### Final UI corrections
+
+The operator passed all seven consolidated stages before the corrections. The transcript `test-logs/regression-20261204-171715-292.log` confirms Environment, backend unit, PostGIS/REST, Android build/JVM/lint, Python simulation, Android instrumentation and signed MQTT bench. The operator's emulator walkthrough found corrupted text and a missing connection between the map pin and coordinate fields.
+
+The corrupted apostrophe, ellipsis and map separator were already present as mojibake in the UTF-8 Kotlin files. UTF-8 punctuation had been decoded through a Windows legacy code page and then saved as UTF-8. The affected labels now use plain punctuation and Android string resources. A strict UTF-8 and XML scan covered 103 Kotlin, Java and XML files and found no remaining mojibake patterns.
+
+Map selections now populate the editable coordinate pair and preserve Google provenance through edits. The marker follows both valid fields. Enter independent coordinates starts a fresh pair. Use current GPS location captures a fresh, precise, non-mock fix from the active trip or a bounded foreground diagnostic request. The GPS capture still needs confirmation to save. Manually changing a GPS position requires an independent source reference. The existing V10 backend contract applies.
+
+Standalone Kotlin/Compose compilation passed for all 62 debug Kotlin sources. All 18 focused Android JVM tests passed across CurveCoordinatesTest and HomeMapStateTest. AAPT2 compiled the edited strings resource. The normal Gradle command was blocked by the runner cache lock. The operator then reported a successful Gradle build in 22 seconds and successful streamed installation of the text and coordinate fixes.
+
+### Saved blind-curve visualization
+
+Home now renders the existing authenticated PostGIS feed as warning triangles with 75 m display circles and tappable coordinates. Marks remain visible alongside route previews and active trips. A successful save triggers a feed refresh when Home resumes. Nearby counts use the current location and a 1 km radius over the loaded feed, independent of route membership. A single session-scoped snapshot caches up to 100 shared marks for 24 hours. The offline map draws the markers without basemap tiles. The cache contains only the feed's IDs and independent coordinates. D18 and encounter inputs remain separate.
+
+Standalone Kotlin/Compose compilation passed for all 64 debug sources. All 20 focused cache, coordinate and map-state JVM tests passed. AAPT2 compiled the marker vector. APK installation, lint and runtime overlay checks for this revision remain open. The [focused operator retest](HANDOFF.md#final-ui-retest) covers the combined overlay, text and coordinate changes.
+
+The operator confirmed compilation, focused unit tests and APK packaging for the overlay revision. Lint stopped at `LocalContextGetResourceValueCall` in HomeMap. The marker now resolves through Compose LocalResources and caches its bitmap descriptor by resources, configuration, theme and readiness. Focused Kotlin/Compose compilation of the fix passed. The runner could not open the Gradle wrapper cache lock for lint, so the final lint and emulator verification remain open.
 
 ## Historical milestones
 

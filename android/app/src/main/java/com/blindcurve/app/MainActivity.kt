@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
@@ -73,16 +74,17 @@ class MainActivity : ComponentActivity() {
         refreshLocationAccess()
         val connectivity = getSystemService(ConnectivityManager::class.java)?.internetStatus()
             ?: flowOf(InternetStatus.UNAVAILABLE)
-        val backend = BackendRuntime.get(applicationContext)
+        var backend by mutableStateOf(BackendRuntime.get(applicationContext))
         setContent {
             val internet by connectivity.collectAsStateWithLifecycle(InternetStatus.CHECKING)
             val gps by diagnostics.diagnostics.collectAsStateWithLifecycle()
             val trip by TripRuntime.session.state.collectAsStateWithLifecycle()
-            val backendStatus by backend.status.collectAsStateWithLifecycle()
-            LaunchedEffect(internet) {
+            val activeBackend = backend
+            val backendStatus by activeBackend.status.collectAsStateWithLifecycle()
+            LaunchedEffect(internet, activeBackend) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (backend.http.configured) {
-                        backend.checkHealth()
+                    while (activeBackend.http.configured) {
+                        activeBackend.checkHealth()
                         delay(60_000)
                     }
                 }
@@ -90,31 +92,42 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(gps.status) {
                 if (gps.status == GpsStatus.PERMISSION_CHANGED) refreshLocationAccess()
             }
-            BlindCurveApp(
-                internet = internet,
-                locationAccess = locationAccess,
-                gps = gps,
-                trip = trip,
-                backendStatus = backendStatus,
-                account = backend.account,
-                audioEnabled = audioEnabled,
-                setAudioEnabled = ::updateAudioPreference,
-                debugDemoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
-                tripNotificationsVisible = tripNotificationsVisible,
-                startTrip = { startTrip() },
-                startSyntheticTrip = { startTrip(synthetic = true) },
-                endTrip = TripRuntime::stop,
-                startDiagnostics = ::startDiagnostics,
-                stopDiagnostics = ::stopDiagnostics,
-                requestLocation = ::requestLocationPermissions,
-                openPermissionSettings = {
-                    val uri = Uri.fromParts("package", packageName, null)
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
-                },
-                openDeviceLocationSettings = {
-                    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                },
-            )
+            key(activeBackend) {
+                BlindCurveApp(
+                    internet = internet,
+                    locationAccess = locationAccess,
+                    gps = gps,
+                    trip = trip,
+                    backendStatus = backendStatus,
+                    account = activeBackend.account,
+                    mqttBench = activeBackend.mqttBench,
+                    lanHost = activeBackend.lanHost,
+                    changeLanHost = { host ->
+                        if (TripRuntime.session.state.value.ownsLocation) false
+                        else BackendRuntime.setLanHost(applicationContext, host)?.let {
+                            backend = it
+                            true
+                        } ?: false
+                    },
+                    audioEnabled = audioEnabled,
+                    setAudioEnabled = ::updateAudioPreference,
+                    debugDemoEnabled = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+                    tripNotificationsVisible = tripNotificationsVisible,
+                    startTrip = { startTrip() },
+                    startSyntheticTrip = { startTrip(synthetic = true) },
+                    endTrip = TripRuntime::stop,
+                    startDiagnostics = ::startDiagnostics,
+                    stopDiagnostics = ::stopDiagnostics,
+                    requestLocation = ::requestLocationPermissions,
+                    openPermissionSettings = {
+                        val uri = Uri.fromParts("package", packageName, null)
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+                    },
+                    openDeviceLocationSettings = {
+                        startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    },
+                )
+            }
         }
     }
 

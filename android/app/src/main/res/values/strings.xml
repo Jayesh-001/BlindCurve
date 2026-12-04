@@ -10,4 +10,13 @@
     <string name="home_map_accessibility_label">Map in %1$s</string>
     <string name="screen_manage_hazards">Manage hazards</string>
     <string name="screen_mark_curve">Mark blind curve</string>
+    <string name="confirm_safely_stationary">I\'m safely stationary</string>
+    <string name="calculating_route">Calculating route...</string>
+    <string name="mark_curve_use_gps">Use current GPS location</string>
+    <string name="mark_curve_gps_wait">Waiting for a precise GPS fix...</string>
+    <string name="mark_curve_gps_unavailable">No precise GPS fix. Check device location and try again.</string>
+    <string name="mark_curve_gps_permission">Allow precise location, then tap Use current GPS location again.</string>
+    <string name="mark_curve_map_source">Map taps are preview-only. Use current GPS location to save a mark.</string>
+    <string name="mark_curve_independent_entry">Enter independent coordinates</string>
+    <string name="mark_curve_gps_reference">Device GPS</string>
 </resources>

@@ -1,17 +1,18 @@
 # Phadi Maps roadmap
 
-The operator authorized **Phase 1 only** on 4 December 2026. This sequence supersedes hazard management, regional dataset expansion and experimental P2P as delivery priorities. Previous milestones and evidence remain below.
+The operator authorized **Phase 6A** while the second handset is unavailable. Phase 4 LAN implementation, certificate preparation, APK build and lint passed by operator report. Phase 4 and Phase 5 physical acceptance remain open. This sequence supersedes hazard management, regional dataset expansion and experimental P2P as delivery priorities. Previous milestones and evidence remain below.
 
 | Phase | Deliverable | Acceptance evidence |
 | --- | --- | --- |
 | **1** | Application simplification | Four primary screens, shared account experience, authenticated independent blind-curve marking, navigation preview and a single GPS owner. Verify absence of deferred background behavior and that live traffic stays unknown. |
 | 2 | MQTT communication integration | Scoped device enrollment, TLS broker setup and consent-bound signed observation exchange on an isolated bench. Exercise reconnect, stale packets and revocation. |
-| 3 | Local encounter prediction and peer observation caching | Apply existing verified admission and freshness rules, bound the cache and expire peers across disconnection and session changes. Exercise synthetic positive and negative controls before any live eligibility decision. |
-| 4 | Local Wi-Fi backend connectivity and physical handset installation | Verified local server and broker endpoints, trusted TLS and a stationary install and connectivity check on both handsets. |
+| 3 | Local encounter predictor integration | Consume the Phase 2 ephemeral cache through the existing verified admission and freshness boundaries. Exercise synthetic positive and negative controls before any live eligibility decision. |
+| **4** | Local Wi-Fi backend connectivity and physical handset installation | Verified local server and broker endpoints, trusted TLS and a stationary install and connectivity check on both handsets. |
 | 5 | End-to-end two-phone acceptance | Prove enrollment, mutual observation reception, isolation, cleanup, unknown states and eligible controlled cues. Preserve independent road and audio gates. |
+| **6A** | Application usability and delivery preparation | Map-first Home, compact trip controls, concise connectivity and marking UI, focused Android verification and emulator handoff. |
 | 6 | Final application delivery | Reproducible build, installation and operator handoff with the acceptance evidence and unresolved safety boundaries. |
 
-Each later phase requires its own authorization. D18 and separate controlled-road validation carry forward.
+Hotspot configuration now supports one reusable debug APK and one or two explicitly authorized handset IPs. Phase 4 and Phase 5 two-handset acceptance remain open. Each later phase requires its own authorization. D18 and separate controlled-road validation carry forward.
 
 ## Historical baseline
 

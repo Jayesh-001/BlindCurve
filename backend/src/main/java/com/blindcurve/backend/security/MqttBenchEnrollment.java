@@ -57,6 +57,11 @@ class MqttBenchEnrollment {
     }
 
     @Transactional
+    public void abandon(Jwt jwt, String publicKey) {
+        leases.abandon(lockAuthority(jwt), publicKey);
+    }
+
+    @Transactional
     public void revoke(String scope, Jwt jwt) {
         leases.revoke(scope, lockAuthority(jwt));
     }

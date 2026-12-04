@@ -2,8 +2,17 @@ package com.blindcurve.app.remote
 
 import android.content.Context
 import android.os.SystemClock
+import com.blindcurve.app.domain.encounter.BenchClock
+import com.blindcurve.app.domain.encounter.EncounterKind
+import com.blindcurve.app.domain.encounter.SyntheticEncounterCue
+import com.blindcurve.app.platform.AdvisoryAudioPreference
+import com.blindcurve.app.platform.OfflineAdvisoryAudio
+import com.blindcurve.app.domain.encounter.SignedBenchPeer
 import java.io.IOException
+import java.security.GeneralSecurityException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,105 +22,224 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
 
-internal class MqttBenchRuntime(context: Context, private val account: AccountSession, http: BackendHttp) {
-    private val platform = mqttBenchPlatform(context)
-    val configured = platform != null && http.configured
+internal data class MqttBenchView(
+    val status: MqttBenchStatus = MqttBenchStatus.DISCONNECTED,
+    val freshPeers: Int = 0,
+    val freshUntil: Long = 0,
+    val encounterUntil: Long = 0,
+    val invitation: String? = null,
+    val active: Boolean = false,
+    val tripId: String? = null,
+    val lease: AccountLease? = null,
+)
+
+internal class MqttBenchRuntime(private val context: Context, private val account: AccountSession, http: BackendHttp) {
+    private val platform = mqttBenchPlatform(context, http.originKey)
+    val configured = platform != null && http.configured && SignedBenchPeer.platformAvailable()
     private val request = MutableStateFlow<Consent?>(null)
-    private val current = MutableStateFlow(MqttBenchStatus.DISCONNECTED)
-    private val consentLock = Any()
-    val status = current.asStateFlow()
+    private val current = MutableStateFlow(MqttBenchView())
+    val view = current.asStateFlow()
+    private var tripOwner: String? = null
 
-    private class Consent(
-        val trip: String,
-        val account: AccountLease,
-        val scope: String,
-        val invitation: String,
-        val publicKey: String,
-    )
+    private class Consent(val trip: String, val account: AccountLease, val scope: String?, val invitation: String?)
 
-    fun allow(trip: String, scope: String, invitation: String, publicKey: String): Boolean = synchronized(consentLock) {
-        val lease = account.lease() ?: return@synchronized false
-        if (!configured || !benchId.matches(scope) || !benchKey.matches(invitation) || !benchKey.matches(publicKey)) {
-            return@synchronized false
-        }
-        request.compareAndSet(null, Consent(trip, lease, scope, invitation, publicKey))
+    @Synchronized
+    fun allow(trip: String, pairCode: String? = null): Boolean {
+        val lease = account.lease() ?: return false
+        if (!configured || tripOwner != trip || current.value.active) return false
+        val parts = pairCode?.trim()?.split(':')
+        if (parts != null && (parts.size != 2 || !benchId.matches(parts[0]) || !benchKey.matches(parts[1]))) return false
+        current.value = MqttBenchView(status = MqttBenchStatus.CONNECTING, active = true, tripId = trip, lease = lease)
+        request.value = Consent(trip, lease, parts?.get(0), parts?.get(1))
+        return true
     }
 
-    fun stop(trip: String): Unit = synchronized(consentLock) {
-        val active = request.value ?: return@synchronized
-        if (active.trip == trip && request.compareAndSet(active, null)) {
-            current.value = MqttBenchStatus.DISCONNECTED
-        }
+    @Synchronized
+    fun stop(trip: String) {
+        if (request.value?.trip != trip) return
+        request.value = null
+        current.value = MqttBenchView()
     }
 
     suspend fun trackTrip(trip: String, eligible: () -> Boolean) = coroutineScope {
         val factory = platform ?: return@coroutineScope
         if (!configured) return@coroutineScope
+        synchronized(this@MqttBenchRuntime) { tripOwner = trip }
         fun allowed(consent: Consent): Boolean =
             consent.trip == trip && request.value === consent && account.isCurrent(consent.account) && eligible()
-        fun publish(consent: Consent, value: MqttBenchStatus): Unit = synchronized(consentLock) {
-            if (allowed(consent)) current.value = value
+        fun update(consent: Consent, change: (MqttBenchView) -> MqttBenchView) = synchronized(this@MqttBenchRuntime) {
+            if (allowed(consent)) current.value = change(current.value)
         }
-
-        // On Android a location AppOps change can precede the next GPS callback.
         launch {
             while (true) {
-                synchronized<Unit>(consentLock) {
-                    val active = request.value
-                    if (active?.trip == trip && !allowed(active)) stop(trip)
+                request.value?.let { if (it.trip == trip && !allowed(it)) stop(trip) }
+                request.value?.let { consent ->
+                    update(consent) { view ->
+                        if (view.freshPeers > 0 && SystemClock.elapsedRealtime() >= view.freshUntil)
+                            view.copy(freshPeers = 0) else view
+                    }
                 }
                 delay(100)
             }
         }
-        combine(request, account.state) { pending, _ -> pending?.takeIf(::allowed) }
-            .distinctUntilChanged().collectLatest { pending ->
-                if (pending == null || !allowed(pending)) return@collectLatest
-                publish(pending, MqttBenchStatus.CONNECTING)
-                try {
-                    val grant = enroll(pending)
-                    if (!allowed(pending)) return@collectLatest
-                    withContext(Dispatchers.IO) {
-                        MqttBenchTransport(SystemClock::elapsedRealtime, System::currentTimeMillis, factory)
-                            .run(grant, { allowed(pending) }) { state -> publish(pending, state) }
+        try {
+            combine(request, account.state) { pending, _ -> pending?.takeIf(::allowed) }
+                .distinctUntilChanged().collectLatest { consent ->
+                    if (consent == null || !allowed(consent)) return@collectLatest
+                    var scope = consent.scope
+                    var creatorKey: String? = null
+
+                    try {
+                        val fixture = withContext(Dispatchers.IO) {
+                            context.assets.open("phase4b-wire.txt").bufferedReader().use { SyntheticMqttFixture(it.readLines()) }
+                        }
+                        val key = JSONObject().put("publicKey", fixture.publicKey)
+                        val base = "/mqtt/bench/scopes"
+                        if (scope == null) {
+                            creatorKey = fixture.publicKey
+                            val response = account.authorized(consent.account, base, key.toString(), 2048)
+                            if (response.status != 201) throw BenchRejected()
+                            val invite = JSONObject(response.body)
+                            scope = invite.getString("scope").takeIf(benchId::matches) ?: throw BenchRejected()
+                            val code = invite.getString("invitation").takeIf(benchKey::matches) ?: throw BenchRejected()
+                            update(consent) { it.copy(invitation = "$scope:$code") }
+                        } else {
+                            val response = account.authorized(consent.account, "$base/$scope/join",
+                                key.put("invitation", consent.invitation).toString(), 2048)
+                            if (response.status !in 200..201) throw BenchRejected()
+                        }
+                        val enrolled = withTimeoutOrNull(120_000L) {
+                            enroll(consent.account, "$base/$scope/credentials")
+                        } ?: throw BenchRejected()
+                        val grant = enrolled.credentials
+                        if (grant.scope != scope || !allowed(consent)) throw BenchRejected()
+                        update(consent) { it.copy(invitation = null) }
+                        val deadline = grant.expiresAt + enrolled.offset - enrolled.rtt
+                        val admission = SignedBenchPeer(grant.scope, grant.origin, grant.peerOrigin, enrolled.peerKey,
+                            fixture.road, fixture.version,
+                            BenchClock(1, enrolled.offset - enrolled.rtt, enrolled.offset + 100, deadline), deadline)
+                        val bench = MqttEncounterBench(admission, fixture.road, SystemClock::elapsedRealtime)
+                        val creator = consent.scope == null
+                        fun eligibleNow() = allowed(consent) && SystemClock.elapsedRealtime() < deadline
+                        coroutineScope {
+                            val warnings = launch(Dispatchers.Main.immediate) {
+                                OfflineAdvisoryAudio(context, OfflineAdvisoryAudio.Cue.SYNTHETIC_ENCOUNTER).use { audio ->
+                                    val cue = SyntheticEncounterCue(audio)
+                                    try {
+                                        while (eligibleNow()) {
+                                            val frame = bench.at()
+                                            val encounterUntil = frame.encounter.expires
+                                                .takeIf { frame.encounter.kind == EncounterKind.ONCOMING } ?: 0L
+                                            update(consent) {
+                                                if (it.status == MqttBenchStatus.EXPIRED ||
+                                                    it.status == MqttBenchStatus.RETRY_LIMIT
+                                                ) it else it.copy(freshPeers = if (frame.freshUntil == 0L) 0 else 1,
+                                                    freshUntil = frame.freshUntil, encounterUntil = encounterUntil)
+                                            }
+                                            cue.update {
+                                                eligibleNow() && AdvisoryAudioPreference.enabled(context) &&
+                                                    bench.at().encounter.kind == EncounterKind.ONCOMING
+                                            }
+                                            delay(50)
+                                        }
+                                    } finally {
+                                        cue.stop()
+                                    }
+                                }
+                            }
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    var lastSequence = 0L
+                                    MqttBenchTransport(SystemClock::elapsedRealtime,
+                                        { SystemClock.elapsedRealtime() - enrolled.offset + enrolled.rtt }, factory)
+                                        .run(grant, ::eligibleNow, onTick = { link ->
+                                            for (index in 0 until 16) {
+                                                val packet = link.receive() ?: break
+                                                if (eligibleNow()) bench.receive(packet)
+                                            }
+                                            val now = SystemClock.elapsedRealtime()
+                                            val captured = now - enrolled.offset
+                                            val slot = FixtureSlot.at(captured)
+                                            if (slot != null && slot.sequence > lastSequence && eligibleNow()) {
+                                                lastSequence = slot.sequence
+                                                link.send(fixture.packet(grant.scope, grant.origin, slot.sequence,
+                                                    captured, slot, creator))
+                                                if (eligibleNow()) bench.published(fixture.ownTrack(slot, creator, now, deadline))
+                                            }
+                                        }, onDisconnect = bench::interrupted) { state ->
+                                            if (state == MqttBenchStatus.EXPIRED || state == MqttBenchStatus.RETRY_LIMIT) {
+                                                bench.clear()
+                                                update(consent) {
+                                                    it.copy(status = state, freshPeers = 0, freshUntil = 0, encounterUntil = 0)
+                                                }
+                                            } else {
+                                                update(consent) { it.copy(status = state) }
+                                            }
+                                        }
+                                }
+                            } finally {
+                                bench.clear()
+                                warnings.cancelAndJoin()
+                            }
+                        }
+                    } catch (_: BenchRejected) {
+                        update(consent) { it.copy(status = MqttBenchStatus.EXPIRED) }
+                    } catch (_: IOException) {
+                        update(consent) { it.copy(status = MqttBenchStatus.UNAVAILABLE) }
+                    } catch (_: GeneralSecurityException) {
+                        update(consent) { it.copy(status = MqttBenchStatus.UNAVAILABLE) }
+                    } catch (_: JSONException) {
+                        update(consent) { it.copy(status = MqttBenchStatus.UNAVAILABLE) }
+                    } catch (_: IllegalArgumentException) {
+                        update(consent) { it.copy(status = MqttBenchStatus.UNAVAILABLE) }
+                    } finally {
+                        update(consent) { it.copy(freshPeers = 0, freshUntil = 0, encounterUntil = 0, invitation = null, active = false) }
+                        withContext(NonCancellable) {
+                            try {
+                                withTimeoutOrNull(1500) {
+                                    val id = scope
+                                    if (id != null) account.revokeBench(consent.account, id)
+                                    else creatorKey?.let { key ->
+                                        account.authorizedWithCurrentAccess(consent.account, "/mqtt/bench/scopes/abandon",
+                                            JSONObject().put("publicKey", key).toString(), 2048)
+                                    }
+                                }
+                            } catch (_: IOException) { /* Broker lease expiry bounds cleanup. */ }
+                        }
                     }
-                } catch (_: BenchRejected) {
-                    publish(pending, MqttBenchStatus.EXPIRED)
-                } catch (_: IOException) {
-                    publish(pending, MqttBenchStatus.UNAVAILABLE)
                 }
+        } finally {
+            synchronized(this@MqttBenchRuntime) {
+                if (tripOwner == trip) tripOwner = null
+                stop(trip)
             }
-    }
-
-    private suspend fun enroll(consent: Consent): BenchCredentials {
-        // The operator provisions a receive-only origin. Android carries no telemetry signing private key.
-        val body = JSONObject().put("publicKey", consent.publicKey).put("invitation", consent.invitation).toString()
-        val response = account.authorizedWithCurrentAccess(consent.account,
-            "/mqtt/bench/scopes/${consent.scope}/join", body, 2_048)
-        if (response.status == 401 || response.status == 403 || response.status == 404 || response.status == 410) {
-            throw BenchRejected()
-        }
-        if (response.status != 200 && response.status != 201) throw BenchUnavailable()
-        return try {
-            val value = JSONObject(response.body)
-            val scope = value.get("scope") as? String
-            val origin = value.get("origin") as? String
-            val peer = value.get("peerOrigin") as? String
-            val username = value.get("username") as? String
-            val password = value.get("password") as? String
-            val peerKey = value.get("peerPublicKey") as? String
-            val expiresAt = value.get("expiresAt")
-            if (scope != consent.scope || origin == null || peer == null || username == null || password == null ||
-                peerKey == null || !benchKey.matches(peerKey) || expiresAt !is Long
-            ) throw BenchUnavailable()
-            BenchCredentials(scope, origin, peer, username, password, expiresAt)
-        } catch (_: JSONException) {
-            throw BenchUnavailable()
-        } catch (_: IllegalArgumentException) {
-            throw BenchUnavailable()
         }
     }
 
+    private suspend fun enroll(lease: AccountLease, path: String): Enrollment {
+        while (true) {
+            val sent = SystemClock.elapsedRealtime()
+            val response = account.authorized(lease, path, maxBytes = 2048)
+            val received = SystemClock.elapsedRealtime()
+            if (response.status == 200 && received - sent in 0..100) {
+                val row = JSONObject(response.body)
+                val scope = row.getString("scope")
+                val peerKey = row.getString("peerPublicKey").takeIf(benchKey::matches) ?: throw BenchRejected()
+                val serverTime = row.getLong("serverTime")
+                val remaining = row.getLong("remainingMillis")
+                if (serverTime !in 1..9_007_199_253_000_000L || remaining !in 1..120_000L) throw BenchRejected()
+                val expiry = serverTime + remaining
+                return Enrollment(BenchCredentials(scope, row.getString("origin"), row.getString("peerOrigin"),
+                    row.getString("username"), row.getString("password"), expiry), peerKey, received - serverTime, received - sent)
+            }
+            if (response.status != 200 && response.status != 409) throw BenchRejected()
+            delay(3500)
+        }
+    }
+
+    private data class Enrollment(val credentials: BenchCredentials, val peerKey: String, val offset: Long, val rtt: Long)
 }

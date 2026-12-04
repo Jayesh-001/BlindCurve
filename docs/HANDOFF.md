@@ -1,8 +1,261 @@
 # Phadi Maps operator handoff
 
+## Verify Home map marking on the OnePlus
+
+In normal Windows PowerShell, rebuild the hotspot APK using the same certificate directory as the installed build. Pass the same custom directory if one was used previously.
+
+```powershell
+Set-Location D:\BlindCurve
+.\scripts\phase4-lan.ps1 -Action Build -LanIp 192.168.137.1
+adb devices
+adb -s YOUR_PHONE_SERIAL install -r .\android\app\build\outputs\apk\debug\phadi-maps-hotspot.apk
+```
+
+While parked, sign in and pan and zoom Home before opening **Mark blind curve**. Check that the map keeps its viewport and the panel does not capture gestures on the map. Tap several points to move the pin. Copy a map-derived point. Verify the paste contains only the numerical pair, then paste it in a fresh marking session to verify that the existing source-reference and confirmation flow applies. Paste a valid independent pair, then try an invalid pair. Confirm that only the valid pair moves the pin. Use GPS and confirm a shared save, then check Home refresh and try Cancel in a separate marking session. Repeat browsing with location permission denied, and return after granting location to check that a late fix does not jump the browsed viewport. Check stopping location display, explicit follow, and panning out of follow. Record OnePlus responsiveness and any hitching during gestures.
+
+
+### Keyboard acceptance on handset
+
+Open the keyboard in marking, destination search, sign-in, registration and Connectivity settings. Check that each focused field stays visible, scroll to the bottom action with the keyboard open and dismiss the keyboard. Repeat in landscape or with a small display size and large font. On Home, check that the first press of Back closes the keyboard and preserves both the pin and camera. Paste comma-separated and whitespace-separated pairs, and check that a plain pasted pair in a fresh draft uses the existing source-reference and confirmation flow.
+
+## Phase 6A emulator verification
+
+Boot the Google Play emulator. From normal Windows PowerShell in D:\BlindCurve, with the existing debug Maps and Places configuration and no Phase 4 LAN build overrides in the shell, run:
+
+```powershell
+.\scripts\test-phase6a-ui.ps1 -DeviceSerial emulator-5554
+```
+
+This runs the focused JVM tests, builds and lints the debug APK, and installs `android/app/build/outputs/apk/debug/app-debug.apk` on the selected emulator after all checks pass. Omit the device argument to run the software checks only. For account, routes and curve saves, start the existing local backend as described in [Fresh installation and local backend](#fresh-installation-and-local-backend) and set up ADB reverse for TCP 8080. Use the previously documented two-emulator bench when a second emulator is available.
+
+1. Verify Phadi Maps branding, the map-first layout, the Search, Account and Settings entry points, Google attribution, recenter and follow. Repeat in dark and light themes, on a compact screen and with large text.
+2. Sign in, enable location while stationary, choose a destination, and calculate a route. Check the polyline, distance, ETA, available alternatives and clear action. Scroll the controls panel and verify the map remains interactive. Open cached markers offline in a fresh session, restore connectivity and confirm that online map access still requires confirmation.
+3. Start and end a trip while stationary. Check current speed or its unavailable state, elapsed time, distance and foreground notification. Background and resume the app and verify trip continuity and the map camera. Check permission and notification denial.
+4. On a paired synthetic bench, check connected, reconnecting and disconnected states, fresh peer count and traffic unknown. With the panel scrolled on a compact display, check that an eligible experimental warning remains visible above the panel and clears on expiry, disconnecting the bench, ending the trip or switching accounts.
+5. In Mark blind curve, tap the map and edit the visible fields. Confirm map-derived points stay preview-only. Use device GPS or explicitly sourced independent coordinates and confirm the existing share and save flow. Check the Home marker refresh and offline cache.
+
+The operator confirmed the Phase 4 LAN certificate and APK build/lint work. Both handset installations, stationary LAN verification and Phase 5 end-to-end acceptance remain pending. The emulator check is scoped to Phase 6A.
+
+## Current boundary - Phase 4 physical handset LAN
+
+The launcher detected the active laptop hotspot as `192.168.137.1`. Connect each authorized handset to the same trusted hotspot and note the IPv4 address shown in its Wi-Fi details. Maps, Places and Routes still need Internet access.
+
+### Build and install once
+
+From normal Windows PowerShell in the repository root, with Mobile hotspot enabled:
+
+```powershell
+Set-Location D:\BlindCurve
+.\scripts\phase4-lan.ps1 -Action Detect
+.\scripts\phase4-lan.ps1 -Action Build
+```
+
+Build prepares the two CAs, runs the endpoint tests, packages and lints the APK. The output is `android/app/build/outputs/apk/debug/phadi-maps-hotspot.apk`. Keep the printed SHA-256 for transfers. Use the configured Android SDK, JDK 25 and existing keyed debug Maps and Places configuration. Preserve `android/secrets.properties` and `backend/.env`.
+
+The APK embeds the two public CA certificates. Keep the matching private material in the ACL-protected `%LOCALAPPDATA%\BlindCurve\lan` directory. Back it up securely if this APK must continue working after Windows or storage is replaced. Existing Phase 4 APKs need this one replacement. An expired, lost or replaced CA requires a new APK. A server certificate renewal or IPv4 change under the same CAs uses the installed APK.
+
+### Approve the firewall rule
+
+In elevated PowerShell, choose the actual firewall profile for the hotspot adapter. The script defaults to Private. Use Public only if it is the active profile for the trusted hotspot. If Windows lists no named profile for the virtual adapter, confirm the effective profile in Windows Firewall before choosing. Check for broader inbound rules on the same ports. Replace the example phone IPs with the current values. A one-phone check uses an array with one address.
+
+```powershell
+Set-Location D:\BlindCurve
+$lan = .\scripts\phase4-lan.ps1 -Action Detect
+$phones = @('192.168.137.20', '192.168.137.21')
+$profile = 'Private'
+Get-NetConnectionProfile
+$rule = @{
+    Name = 'PhadiMaps-Phase4'; Direction = 'Inbound'; Action = 'Allow'
+    Profile = $profile; Protocol = 'TCP'; LocalPort = @(8443,8883)
+    LocalAddress = $lan; RemoteAddress = $phones; Enabled = 'True'
+}
+if (Get-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue) {
+    Set-NetFirewallRule @rule
+} else {
+    New-NetFirewallRule @rule -DisplayName 'Phadi Maps handset TLS'
+}
+```
+
+The launcher reads and validates the active rule against the exact listed phones, the hotspot address and the two TCP ports. It does not edit the firewall or Windows network settings.
+
+### Start and verify
+
+Start Docker Desktop. Stop the previous Phadi Maps backend terminal. If the old broker is already running, explicitly stop it before switching configuration:
+
+```powershell
+docker compose --env-file backend/.env -f backend/compose.yml --profile mqtt stop mqtt
+```
+
+From normal PowerShell, repeat the same actual handset IPs and profile. Keep the startup terminal open.
+
+```powershell
+Set-Location D:\BlindCurve
+$phones = @('192.168.137.20', '192.168.137.21')
+$profile = 'Private'
+.\scripts\phase4-lan.ps1 -Action Start -HandsetIp $phones -FirewallProfile $profile -FirewallApproved
+```
+
+`Start` detects the laptop address and renews any expired, expiring or mismatched server certificate under its existing CA. It starts PostGIS, authenticated Mosquitto and HTTPS Spring Boot. Run the connection check in a second PowerShell terminal:
+
+```powershell
+Set-Location D:\BlindCurve
+.\scripts\phase4-lan.ps1 -Action Check
+```
+
+Expect HTTPS health status `UP` and a verified MQTT TLS connection. Pairing on the handsets verifies broker authentication. PostGIS remains on `127.0.0.1:5432`. If detection is ambiguous, pass the same `-LanIp` override to all commands and use that IP in the firewall rule. If startup is interrupted, explicitly stop its MQTT container with the earlier stop command.
+
+### Recover after switching from Wi-Fi to the hotspot
+
+If the old server certificates name 192.168.1.5, use normal Windows PowerShell as the certificate directory owner. Turn on Mobile Hotspot, start Docker Desktop and stop any previous Phadi Maps processes. Use the same certificate directory used to build the installed APK. The default is %LOCALAPPDATA%\BlindCurve\lan. If the APK was built with a custom -Directory, pass that same directory to Prepare, Start and Check.
+
+```powershell
+Set-Location D:\BlindCurve
+.\scripts\phase4-lan.ps1 -Action Prepare -LanIp 192.168.137.1
+.\scripts\phase4-lan.ps1 -Action Start -LanIp 192.168.137.1 -HandsetIp 192.168.137.33 -FirewallProfile Public -FirewallApproved
+```
+
+In a second terminal, run:
+
+```powershell
+Set-Location D:\BlindCurve
+.\scripts\phase4-lan.ps1 -Action Check -LanIp 192.168.137.1
+```
+
+Run the following from the repository root before Prepare if an unhealthy broker container is still running:
+
+```powershell
+docker compose --env-file backend/.env -f backend/compose.yml --profile mqtt stop mqtt
+```
+
+Prepare renews the mismatched leaves under their original CAs. The MQTT leaf covers the hotspot address and 127.0.0.1, the address used inside the container. Start rebuilds the broker image to include the updated probe. The probe expects TLS validation followed by anonymous MQTT CONNACK 135 and emits a short diagnostic on failure. Keep the installed APK and the approved rule. Only rule changes require elevation. If the directory protection check fails, verify the directory is owned by the Windows account that built the APK.
+
+### Install the same APK on both phones
+
+The app supports Android 8.0/API 26 or later. The exercise also needs current Google Play Services, an Ed25519-capable Android runtime, precise location enabled for the trip and notification permission where requested. Settings reports the backend connection and synthetic MQTT status. Use the APK signed for package `com.blindcurve.app`. Maps and Places Android key restrictions must allow this package and the signing certificate SHA-1 printed by `apksigner verify --print-certs <apk>`. Keep the Routes server key in backend configuration. An offline English TTS voice and allowed media playback are needed to verify sound.
+
+1. On each handset, open **Settings > About phone** and tap **Build number** seven times. It may be under **Version** on OnePlus. Open **Developer options**, enable **USB debugging**, then accept the laptop's authorization prompt while unlocked. The [Android device setup guide](https://developer.android.com/studio/run/device) covers Windows USB drivers.
+2. Connect the phones over USB, run `adb devices`, then substitute the actual device serials below. ADB installs the APK. The app communicates over Wi-Fi once launched.
+
+```powershell
+$apk = '.\android\app\build\outputs\apk\debug\phadi-maps-hotspot.apk'
+adb devices
+adb -s PHONE_1_SERIAL install -r $apk
+adb -s PHONE_2_SERIAL install -r $apk
+```
+
+For manual transfer, copy the same APK to each phone, verify the file hash where possible and open it in Files. If Android prompts for installation permission, enable it for Files for this installation and turn it off afterward. An existing APK signed with a different key requires a deliberate replacement decision. An uninstall would remove that app's local data.
+
+### Stationary connectivity checklist
+
+- In **Settings > Connectivity**, set **Laptop hotspot IPv4** to the detected address and select **Apply laptop address** if it changed. Confirm backend available on both phones. Sign in as two different accounts. Calculate routes and verify shared blind-curve marks.
+- Start an ordinary foreground trip on each phone. In **Settings > Vehicle communication diagnostics**, create the synthetic bench with one account and join using its one-time code on the other. Check both show Connected and a fresh peer, then observe a synthetic encounter result on both. Verify local GPS, markers and route behavior remain available.
+- While stationary, briefly disconnect one phone from Wi-Fi. Reconnect within the bench lease or start a fresh bench. Check that expired observations and warnings clear and that fresh signed observations restore eligibility. End the trip, withdraw consent or sign out and confirm the cue clears. Record audible onset separately on each phone when offline voice playback is available.
+
+If the hotspot or handset IP changes, stop the previous stack, update the approved firewall rule and rerun Start and Check. If the laptop address changed, update Settings on both handsets. Account storage is origin-bound, so sign in at the new address. If both phones fail to connect, check for Wi-Fi client isolation, VPN routing or an inactive firewall profile. On a TLS failure check the address, handset date and whether the APK trusts the same two CAs used by the stack. If REST works and MQTT fails, check TCP 8883, the broker container, lease directory, code expiry and distinct signed-in accounts.
+
+Phase 5 requires successful Phase 4 connectivity on both phones with the same signed LAN APK. Carry forward authenticated route and mark checks, bidirectional signed observations, local synthetic encounter behavior and audio evidence. Live-road acceptance remains separate.
+
+## Phase 3 checkpoint - Local encounter integration
+
+The operator confirmed the Phase 2 signed synthetic broker test. Physical two-device acceptance remains open. Phase 3 desktop verification uses the existing broker and Python fixtures plus focused Kotlin integration and parity tests:
+
+```powershell
+.\scripts\test-phase3-encounter.ps1
+```
+
+Use the [existing broker and backend startup](#start-the-isolated-bench-and-build-the-apk) and [debug APK installation](#start-the-isolated-bench-and-build-the-apk) below. Build a fresh APK from the current workspace and retain the trusted debug public CA.
+
+1. On two stationary emulators, sign in with distinct accounts and create and join the same synthetic bench during foreground trips. Check both devices show **Potential oncoming vehicle (experimental bench)** during an eligible fixture window. Each device computes the result locally. Traffic remains unknown outside the bench result.
+2. Interrupt the broker connection briefly. Check any previously eligible observation expires within its original one-second bound. The visual result and any queued or playing cue must clear. Reconnect and wait for fresh signed samples.
+3. Enable advisory audio and verify a maximum of one playback onset per bench enrollment when offline speech is available. End the trip, withdraw consent or switch accounts and check immediate loss of warning eligibility. Check ordinary GPS and map interaction continue in the normal trip lifecycle.
+4. Recheck Maps, Places, Routes and signed-in blind-curve marking and shared overlays on a fresh debug build. The backend retains the existing schema.
+
+Phase 4 still owns physical installation and Wi-Fi activation. Use the [LAN handoff](#current-boundary---phase-4-physical-handset-lan) for the laptop address, TLS trust, firewall scope and APK installation. Repeat the two-device workflow on a private Wi-Fi network with two stationary handsets. Live telemetry and D18 road validation remain separate.
+
+Suggested GitHub Desktop commit summary: `Feed signed MQTT bench observations into local encounter prediction`.
+
+## Phase 2 checkpoint - MQTT vehicle communication
+
+Phase 2 adds opt-in debug exchange during an ordinary foreground trip. Use two distinct development accounts. Neither handset needs to move to test the exchange. The UI reports broker connection and admitted synthetic peers separately from live traffic.
+
+### Consolidated verification
+
+From normal Windows PowerShell in the repository:
+
+```powershell
+.\scripts\test-phase2-mqtt.ps1
+```
+
+This runs the focused Android tests, APK build and lint, plus the existing MQTT protocol and disposable Mosquitto integration. The desktop broker test checks authorization with its existing clients. Android-to-Android acceptance requires the walkthrough below.
+
+### Start the isolated bench and build the APK
+
+In normal Windows PowerShell, initialize trust once in a dedicated directory outside Git. Reuse an existing valid setup or choose a new empty directory if the certificates expired.
+
+```powershell
+$env:BC_MQTT_BENCH_DIR = Join-Path $env:LOCALAPPDATA 'BlindCurve/mqtt-bench'
+.\scripts\Initialize-MqttBench.ps1 -Directory $env:BC_MQTT_BENCH_DIR
+$env:BC_MQTT_LEASE_DIR = Join-Path $env:BC_MQTT_BENCH_DIR 'leases'
+docker compose --env-file backend/.env -f backend/compose.yml --profile mqtt up -d --build db mqtt
+Copy-Item (Join-Path $env:BC_MQTT_BENCH_DIR 'tls/ca.crt') android/app/src/debug/assets/mqtt-bench-ca.pem
+```
+
+Start the updated backend in the same environment with `.\backend\start-backend.ps1 -Maven`. Keep the backend and broker on loopback for the emulator bench. Keep broker PUBLISH and SUBSCRIBE grants scoped to the current credentials. Redistribute only the public CA certificate with the debug APK. Android generates a private signing key per enrollment and keeps it in memory. Each device obtains its own broker credentials through its authenticated backend session. Share the one-time invitation only with the intended second device.
+
+With two Android emulators running, build the debug APK with the existing restricted Maps and Places configuration. In repository-root PowerShell:
+
+```powershell
+$env:BC_BACKEND_URL = 'http://127.0.0.1:8080'
+. .\scripts\test-tools.ps1
+Invoke-TestGradle -Jdk (Resolve-TestJdk -Major 25) -Sdk (Resolve-TestAndroidSdk) -GradleTasks @(':app:assembleDebug')
+foreach ($serial in @('emulator-5554', 'emulator-5556')) {
+    adb -s $serial reverse tcp:8080 tcp:8080
+    adb -s $serial reverse tcp:8883 tcp:8883
+    adb -s $serial install -r -t .\android\app\build\outputs\apk\debug\app-debug.apk
+}
+```
+
+Use the serials reported by `adb devices`. Leave the optional ignored `android/app/src/debug/assets/mqtt-bench-endpoint.txt` absent for default broker loopback on port 8883.
+
+### Stationary acceptance
+
+1. Sign in as different users, start each foreground trip, then use Settings to create a synthetic bench on one emulator and join with the displayed code on the other. Check Connecting and Connected on both Home and Settings. Both should observe one fresh peer while fixture packets arrive. Live traffic continues to show unknown.
+2. Interrupt transport access and check peer count falls to zero. Restore access within the lease and check bounded reconnect and fresh peer admission. Check GPS tracking and map interaction throughout.
+3. Withdraw consent or end either trip. Check both peer counts clear after broker disconnect or packet expiry. Repeat with sign-out and a different account. Obtain a new pairing code for a new lease. Check route rendering and shared blind-curve markers after returning to Home.
+
+### Phase 4 LAN preparation
+
+Reserve the laptop Wi-Fi address and verify peer-to-laptop reachability on the selected private Wi-Fi. Supply the Android debug build with the HTTPS backend URL via `BC_BACKEND_URL`. Use a TLS reverse proxy to the loopback Spring service or a TLS-enabled Spring endpoint bound specifically to the Wi-Fi interface. The certificate must match the hostname or IP and chain to trust configured on the devices. Android debug cleartext remains limited to loopback.
+
+Provision Mosquitto for a Wi-Fi-only host binding and place `ssl://<matching-hostname-or-ip>:8883` in the ignored debug endpoint asset. Issue a broker server certificate with that DNS or IP SAN and copy its public CA to the debug asset. The default initialization script issues a loopback certificate. Keep private CA and server keys on the laptop. Windows Firewall should permit only the HTTPS and MQTT TLS ports from the two handset addresses on the Private profile. PostgreSQL stays bound to loopback. Build the configured APK again for both phones and install it over authorized USB ADB during Phase 4. The LAN setup replaces the emulator reverse tunnels at that milestone.
+
+### Prior predictor handoff
+
+Use admitted synthetic station intervals from `SyntheticPeerObservation` and its cache through an explicitly scoped consumer. Keep approved geometry and source provenance separate from community pins. Preserve one-second upper age, replay watermark across reconnect, one active Android trip owner and D18. Existing Kotlin and Python predictors remain available. The current Phase 3 adapter applies these gates only to the synthetic bench. Live telemetry and alerts require separate calibration and safety evidence.
+
+Suggested GitHub Desktop commit summary: `Add authenticated synthetic MQTT exchange to Android trips`.
+
 ## Current boundary — Application simplification
 
-Phase 1 implementation is ready for operator acceptance. The [progress record](PROGRESS.md) contains current evidence. The [revised roadmap](ROADMAP.md) governs delivery and Phase 2 requires separate authorization.
+Phase 1 passed the seven-stage operator regression before the UI corrections. The operator subsequently reported a successful rebuild and install of the text and coordinate fixes. The operator passed compilation, unit tests and packaging for the saved-curve overlay. The marker resource lookup was corrected after lint flagged it. Lint and the focused emulator retest remain open. The [progress record](PROGRESS.md) contains current evidence. The [revised roadmap](ROADMAP.md) governs delivery and Phase 2 requires separate authorization.
+
+### Final UI retest
+
+From normal Windows PowerShell in `D:\BlindCurve`, with the emulator running, execute:
+
+```powershell
+.\scripts\rebuild-phase1-ui.ps1 -DeviceSerial emulator-5554
+```
+
+The command runs the focused coordinate, cache and map-state JVM tests, builds and lints the debug APK and installs it in place on the selected emulator. Use the existing local backend for the save check.
+
+1. On Home, open the location confirmation and check that **I'm safely stationary** displays correctly.
+2. In **Mark blind curve**, tap two points and confirm both fields follow the pin. Edit either field and check that the pin follows the valid pair. Google-map values and their edits remain preview-only.
+3. Select **Enter independent coordinates** to start from an empty pair and test saving with a source reference. Then select **Use current GPS location** and verify both fields populate and the GPS source is shown. If precise permission is new, grant it and tap the button again. Check that saving still requires confirmation and that changing the GPS point requires an independent source reference.
+
+4. Return Home after a successful save. Check that the new warning triangle and its subtle circle appear. Tap the triangle to inspect the coordinates and unverified status. Calculate a route and start a stationary trip. Check the route, follow and recenter controls alongside the markers. The nearby count refers to loaded marks within about 1 km of the current fix.
+5. Disconnect after loading the feed. Verify the cached markers and details remain available in the offline map without basemap tiles. Sign out and check that the cached layer disappears.
+5. After opening the online map in a signed-in session, disconnect and reopen Home. Check that the saved markers and their details remain available on the offline map without basemap tiles. Sign out and verify that the layer disappears. Reconnect and confirm a second signed-in account can fetch the same shared marks.
 
 ### Consolidated verification
 
@@ -30,7 +283,7 @@ Stop the old local Spring process before launching the fresh package to pick up 
 1. Open Home, Search, Account and Settings. Check a guest plus signed-in accounts with ordinary and privileged roles. Confirm Account shows the same controls for each role. Check registration, sign-in, details and sign-out.
 2. Open Google Maps and verify tiles, attribution, current location and follow/recenter. Search Places, select a destination and calculate an authenticated route. Check distance, ETA and polyline. Pan and return from Search and Account to check the camera.
 3. Start and end a trip while stationary. Confirm the route stays visible, the notification ends, Settings reads the trip fix, and returning from Settings does not create a second GPS owner. Background and resume the app, then check permission changes. Check communication unavailable and traffic unknown.
-4. Open Mark blind curve from signed-in Home. Move a temporary map pin and verify coordinate preview. Confirm the preview alone cannot save. Enter an eligible independent coordinate and source reference, confirm, return Home and repeat under another account. Check only one marker appears and its label is informational. From a GPS-centered Home camera, change location permission with the marking screen open and check that reopening the map starts from the reset viewport.
+4. Open Mark blind curve from signed-in Home. Move a temporary map pin and verify both fields follow it. Confirm that preview-only coordinates cannot save. Enter an eligible independent coordinate and source reference, confirm, return Home and repeat under another account. Check only one marker appears and its label is informational. From a GPS-centered Home camera, change location permission with the marking screen open and check that reopening the map starts from the reset viewport.
 5. Check that general reporting, report history, admin controls and study overlays are absent. After an in-place upgrade, confirm no old report upload, hazard polling or broker activity. In a debug build, run the existing signed synthetic demonstration while stationary and verify the audio toggle, then return to Home with traffic unknown.
 
 ### Phase 2 implementation handoff

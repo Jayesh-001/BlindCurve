@@ -141,7 +141,7 @@ internal fun DestinationSearchScreen(available: Boolean, unavailable: String, se
             enabled = choice == null,
             label = { Text("Destination") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().keepFocusedFieldVisible(),
         )
         if (status.isNotEmpty()) Text(status)
         GoogleMapsAttribution()

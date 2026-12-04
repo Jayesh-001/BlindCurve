@@ -39,6 +39,7 @@ internal interface AccountVault {
 }
 
 internal interface AccountApi {
+    suspend fun revokeBench(scope: String, access: String) = Unit
     suspend fun register(email: String, displayName: String, password: String)
     suspend fun login(email: String, password: String): TokenPair
     suspend fun refresh(token: String): TokenPair
@@ -67,6 +68,12 @@ internal class AccountSession(private val api: AccountApi, private val vault: Ac
 
     fun lease(): AccountLease? = current.value.let { state ->
         state.profile?.let { AccountLease(it.id, state.generation) }
+    }
+
+    suspend fun revokeBench(lease: AccountLease, scope: String) {
+        require(benchId.matches(scope))
+        val token = onSession { access?.takeIf { isCurrent(lease) } } ?: return
+        api.revokeBench(scope, token)
     }
 
     fun isCurrent(lease: AccountLease): Boolean = this.lease() == lease

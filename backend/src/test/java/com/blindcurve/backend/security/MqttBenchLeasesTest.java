@@ -81,6 +81,29 @@ class MqttBenchLeasesTest {
     }
 
     @Test
+    void onlyPendingCreatorAndExactKeyCanAbandonAnUnconfirmedCreate() throws Exception {
+        var leases = open(new MutableClock());
+        try {
+            var creator = authority(NOW.plusSeconds(100));
+            var peer = authority(NOW.plusSeconds(100));
+            var pending = leases.create(creator, CREATOR_KEY);
+            leases.abandon(peer, CREATOR_KEY);
+            leases.abandon(creator, PEER_KEY);
+            assertThatThrownBy(() -> leases.create(creator, CREATOR_KEY)).isInstanceOf(ApiFailure.class);
+            leases.abandon(creator, CREATOR_KEY);
+            var next = leases.create(creator, CREATOR_KEY);
+            assertThat(next.scope()).isNotEqualTo(pending.scope());
+            var joined = leases.join(next.scope(), peer, next.invitation(), PEER_KEY, ignored -> true);
+            leases.abandon(creator, CREATOR_KEY);
+            var active = leases.credentials(next.scope(), creator);
+            assertThat(active.serverTime()).isGreaterThanOrEqualTo(joined.serverTime());
+            assertThat(active.remainingMillis()).isBetween(1L, 120_000L);
+        } finally {
+            leases.close();
+        }
+    }
+
+    @Test
     void enrollmentIsOptInAndProductionCannotEnableIt() {
         var disabled = new MqttBenchLeases(new MutableClock(), new MockEnvironment(), "");
         assertThatThrownBy(disabled::requireEnabled).isInstanceOfSatisfying(ApiFailure.class,

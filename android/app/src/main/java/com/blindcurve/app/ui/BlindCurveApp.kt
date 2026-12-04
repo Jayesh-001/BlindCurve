@@ -1,5 +1,6 @@
 package com.blindcurve.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -7,11 +8,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,7 +51,6 @@ import com.blindcurve.app.remote.BackendStatus
 private enum class Screen(val titleRes: Int) {
     HOME(R.string.app_name),
     SEARCH(R.string.screen_search),
-    MARK_CURVE(R.string.screen_mark_curve),
     ACCOUNT(R.string.screen_account),
     SETTINGS(R.string.screen_settings),
 }
@@ -85,6 +88,9 @@ internal fun BlindCurveApp(
     trip: TripState,
     backendStatus: BackendStatus,
     account: AccountSession,
+    mqttBench: com.blindcurve.app.remote.MqttBenchRuntime,
+    lanHost: String?,
+    changeLanHost: (String) -> Boolean,
     audioEnabled: Boolean,
     setAudioEnabled: (Boolean) -> Unit,
     debugDemoEnabled: Boolean,
@@ -101,8 +107,8 @@ internal fun BlindCurveApp(
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) blindCurveDarkColors else blindCurveColors) {
         // Older saved stacks may contain retired report or administration destinations.
         val navigation = key("phase-one-navigation") { rememberNavController() }
-        var mapRequested by rememberSaveable { mutableStateOf(false) }
         var destination by remember { mutableStateOf<Destination?>(null) }
+        var curveRevision by remember { mutableLongStateOf(0L) }
         var lastRouteRequest by remember { mutableLongStateOf(-10_000) }
         val currentInternet by rememberUpdatedState(internet)
         val currentAccess by rememberUpdatedState(locationAccess)
@@ -111,6 +117,7 @@ internal fun BlindCurveApp(
         val currentBackend by rememberUpdatedState(backendStatus)
         val currentAudio by rememberUpdatedState(audioEnabled)
         val currentNotifications by rememberUpdatedState(tripNotificationsVisible)
+        val mqttView by mqttBench.view.collectAsStateWithLifecycle()
         val currentAccount by account.state.collectAsStateWithLifecycle()
         val syntheticActive by rememberUpdatedState(currentTrip.synthetic && currentTrip.ownsLocation)
         val nextPreviewState = remember(destination, currentAccount.profile?.id, currentAccount.generation,
@@ -120,19 +127,22 @@ internal fun BlindCurveApp(
             if (currentInternet != InternetStatus.ONLINE) previewState.value = null
         }
 
-        val currentViewport by rememberUpdatedState(
-            remember(locationAccess, trip.synthetic && trip.ownsLocation) { HomeViewport() },
-        )
+        val currentViewport = remember { HomeViewport() }
         val entry by navigation.currentBackStackEntryAsState()
         val route = entry?.destination?.route
         val screen = Screen.entries.firstOrNull { it.name == route } ?: Screen.HOME
         var previousScreen by remember { mutableStateOf(Screen.HOME) }
         LaunchedEffect(screen) {
-            if (previousScreen == Screen.SETTINGS || screen != Screen.HOME && screen != Screen.SEARCH) stopDiagnostics()
+            if (previousScreen == Screen.SETTINGS ||
+                (screen != Screen.HOME && screen != Screen.SEARCH)
+            ) stopDiagnostics()
             previousScreen = screen
         }
 
+        val snackbar = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 if (currentTrip.ownsLocation && !syntheticActive) {
                     Text("Do not operate the app while driving.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -161,14 +171,16 @@ internal fun BlindCurveApp(
             NavHost(
                 navController = navigation,
                 startDestination = Screen.HOME.name,
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             ) {
                 composable(Screen.HOME.name) { homeEntry ->
                     val lifecycle by homeEntry.lifecycle.currentStateAsState()
                     HomeScreen(
                         accountState = currentAccount,
                         viewport = currentViewport,
+                        mqttView = mqttView,
                         internet = currentInternet,
+                        backend = currentBackend,
                         locationAccess = currentAccess,
                         trip = currentTrip,
                         tripNotificationsVisible = currentNotifications,
@@ -181,10 +193,13 @@ internal fun BlindCurveApp(
                         entryIsCurrent = { navigation.currentBackStackEntry === homeEntry },
                         lastRequest = lastRouteRequest,
                         markRequest = { lastRouteRequest = SystemClock.elapsedRealtime() },
-                        mapRequested = mapRequested,
-                        requestMap = { mapRequested = true },
+                        curveRevision = curveRevision,
                         openSearch = { navigation.navigate(Screen.SEARCH.name) },
-                        openMarkCurve = { navigation.navigate(Screen.MARK_CURVE.name) },
+                        onCurveSaved = { message ->
+                            curveRevision++
+                            scope.launch { snackbar.showSnackbar(message) }
+                        },
+                        requestLocation = requestLocation,
                         startDiagnostics = startDiagnostics,
                         stopDiagnostics = stopDiagnostics,
                         openPermissionSettings = openPermissionSettings,
@@ -207,25 +222,14 @@ internal fun BlindCurveApp(
                         }
                     }
                 }
-                composable(Screen.MARK_CURVE.name) { markEntry ->
-                    val lifecycle by markEntry.lifecycle.currentStateAsState()
-                    val lease = currentAccount.profile?.let { AccountLease(it.id, currentAccount.generation) }
-                    if (lease != null && !syntheticActive) key(lease, currentAccess) {
-                        MarkBlindCurveScreen(
-                            account, lease, currentInternet,
-                            enabled = lifecycle == Lifecycle.State.RESUMED &&
-                                navigation.currentBackStackEntry === markEntry,
-                            initialCamera = currentViewport.camera.position,
-                        )
-                    } else Text("Sign in to mark a blind curve.", Modifier.padding(20.dp))
-                }
                 composable(Screen.ACCOUNT.name) { AccountScreen(account) }
                 composable(Screen.SETTINGS.name) {
                     SettingsScreen(
-                        currentInternet, currentBackend, currentAccess, currentGps, currentTrip, currentAudio,
+                        currentInternet, currentBackend, currentAccess, currentGps, currentTrip, lanHost, changeLanHost, currentAudio,
                         setAudioEnabled, requestLocation, openPermissionSettings, openDeviceLocationSettings,
                         startDiagnostics, stopDiagnostics,
                     ) {
+                        if (debugDemoEnabled) MqttBenchSettings(mqttBench, account, currentTrip, lanHost)
                         if (debugDemoEnabled && (!currentTrip.ownsLocation || currentTrip.synthetic)) {
                             SyntheticEncounterDemo(currentTrip, startSyntheticTrip, endTrip)
                         }
@@ -239,12 +243,14 @@ internal fun BlindCurveApp(
 @Composable
 private fun HomeScreen(
     internet: InternetStatus,
+    backend: BackendStatus,
     locationAccess: LocationAccess,
     trip: TripState,
     tripNotificationsVisible: Boolean,
     gps: GpsDiagnostics,
     account: AccountSession,
     accountState: com.blindcurve.app.remote.AccountState,
+    mqttView: com.blindcurve.app.remote.MqttBenchView,
     viewport: HomeViewport,
     destination: Destination?,
     previewState: androidx.compose.runtime.MutableState<RouteDisplay?>,
@@ -253,10 +259,10 @@ private fun HomeScreen(
     entryIsCurrent: () -> Boolean,
     lastRequest: Long,
     markRequest: () -> Unit,
-    mapRequested: Boolean,
-    requestMap: () -> Unit,
+    curveRevision: Long,
     openSearch: () -> Unit,
-    openMarkCurve: () -> Unit,
+    onCurveSaved: (String) -> Unit,
+    requestLocation: () -> Unit,
     startDiagnostics: () -> Unit,
     stopDiagnostics: () -> Unit,
     openPermissionSettings: () -> Unit,
@@ -265,14 +271,31 @@ private fun HomeScreen(
     endTrip: () -> Unit,
 ) {
     val lease = accountState.profile?.let { AccountLease(it.id, accountState.generation) }
+    val calculatingRoute = stringResource(R.string.calculating_route)
     val internetAvailable = internet == InternetStatus.ONLINE
     val ordinary = ordinaryMapInteraction(trip)
+    var draft by remember(lease, ordinary) { mutableStateOf<CurveMarkDraft?>(null) }
+    val marking = draft
+    val editingWithKeyboard = marking != null && keyboardVisible()
+    BackHandler(enabled = marking != null && !editingWithKeyboard) { if (marking?.busy == false) draft = null }
+    var showLocation by rememberSaveable { mutableStateOf(true) }
+    val homeOwnsDiagnostics = resumed && ordinary && !trip.ownsLocation && showLocation && locationAccess.canTrack
+    DisposableEffect(homeOwnsDiagnostics, locationAccess) {
+        onDispose { if (homeOwnsDiagnostics) stopDiagnostics() }
+    }
+    LaunchedEffect(homeOwnsDiagnostics, locationAccess) {
+        if (homeOwnsDiagnostics) startDiagnostics()
+    }
     val now = elapsedTick()
-    val pins = blindCurvePins(account, lease, resumed && ordinary && internetAvailable && mapRequested)
+    val curves = blindCurveLayer(
+        account, lease, accountState.cachePermit, shown = ordinary,
+        refresh = resumed && entryIsCurrent() && internetAvailable, revision = curveRevision,
+        now = System.currentTimeMillis(),
+    )
     var routeRequest by remember(destination, lease, locationAccess) { mutableStateOf<GeoPoint?>(null) }
     var preview by previewState
     var routeStatus by remember(destination, lease, locationAccess) { mutableStateOf("") }
-    val mayRoute = resumed && internetAvailable && ordinary && locationAccess.canTrack &&
+    val mayRoute = marking == null && resumed && internetAvailable && ordinary && locationAccess.canTrack &&
         lease != null && destination != null
     LaunchedEffect(mayRoute, routeRequest, destination, lease, locationAccess) {
         val origin = routeRequest
@@ -282,7 +305,7 @@ private fun HomeScreen(
             return@LaunchedEffect
         }
         if (origin == null) return@LaunchedEffect
-        routeStatus = "Calculating routeÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"
+        routeStatus = calculatingRoute
         try {
             val result = requestRoute(account, lease, origin, destination.location)
             currentCoroutineContext().ensureActive()
@@ -304,90 +327,117 @@ private fun HomeScreen(
     val routeOptions = preview?.takeIf { internetAvailable && now - it.startedAt < 300_000 }?.options.orEmpty()
     val option = preview?.selected ?: 0
     val selectedRoute = routeOptions.getOrNull(option)
-    var confirmStationary by remember { mutableStateOf(false) }
-    if (confirmStationary) {
-        AlertDialog(
-            onDismissRequest = { confirmStationary = false },
-            title = { Text("Show your location?") },
-            text = { Text("Start location display while safely stationary.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmStationary = false
-                    startDiagnostics()
-                }) { Text("IÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢m safely stationary") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmStationary = false }) { Text("Cancel") }
-            },
-        )
-    }
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("Vehicle communication unavailable.", style = MaterialTheme.typography.labelLarge)
-        Text("Oncoming vehicle detection unavailable. Other traffic unknown.")
-        if (trip.synthetic && trip.ownsLocation) {
-            Text("Synthetic encounter demonstration")
-            Button(onClick = endTrip, modifier = Modifier.fillMaxWidth()) { Text("Stop demonstration") }
-        } else if (trip.ownsLocation) {
-            TripControls(trip, locationAccess, tripNotificationsVisible, startTrip, endTrip, openPermissionSettings)
+    val homeGps = if (showLocation || trip.ownsLocation) gps else GpsDiagnostics()
+    val location = mapLocation(locationAccess, homeGps, trip, SystemClock.elapsedRealtimeNanos())
+    val bench = mqttView.forTrip(trip, lease)
+    Column(Modifier.fillMaxSize()) {
+        if (ordinary && !editingWithKeyboard) Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = openSearch,
+                enabled = marking == null,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(24.dp),
+            ) { Text("Search for a destination") }
+            if (lease != null) {
+                TextButton(enabled = marking == null, onClick = {
+                    viewport.policy.browse()
+                    draft = CurveMarkDraft()
+                }) { Text("Mark blind curve") }
+            }
         }
-
-        HomeMap(
-            internet = internet,
-            access = locationAccess,
-            diagnostics = gps,
-            trip = trip,
-            mapRequested = mapRequested,
-            requestMap = requestMap,
-            viewport = viewport,
-            destination = destination,
-            route = selectedRoute,
-            pins = pins,
-            enableLocation = {
-                if (locationAccess == LocationAccess.BLOCKED) openPermissionSettings()
-                else confirmStationary = true
-            },
-            stopDiagnostics = stopDiagnostics,
-            openDeviceLocationSettings = openDeviceLocationSettings,
-        )
-        if (!trip.ownsLocation) {
-            TripControls(trip, locationAccess, tripNotificationsVisible, startTrip, endTrip, openPermissionSettings)
-        }
-
-        if (ordinary && destination != null) {
-            val location = mapLocation(locationAccess, gps, trip, SystemClock.elapsedRealtimeNanos())
-            val blocked = routeBlockReason(
-                accountState, internetAvailable, resumed, locationAccess.canTrack,
-                location.fix != null, routeRequest != null, now - lastRequest < 10_000,
-            )
-            RouteControls(
-                destination, selectedRoute, routeOptions.size, option,
-                listOfNotNull(routeStatus.takeIf { it.isNotEmpty() }, blocked).distinct().joinToString(" "),
-                canRequest = blocked == null,
-                calculate = {
-                    if (lease != null && account.isCurrent(lease) && entryIsCurrent()) mapLocation(
-                        locationAccess, gps, trip, SystemClock.elapsedRealtimeNanos(),
-                    ).fix?.position?.let {
-                        markRequest()
-                        preview = null
-                        routeRequest = it
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val panelMaxHeight = if (editingWithKeyboard) maxHeight else maxHeight * 0.50f
+            Column(Modifier.fillMaxSize()) {
+                HomeMap(
+                    internet = internet,
+                    access = locationAccess,
+                    diagnostics = homeGps,
+                    trip = trip,
+                    draft = marking,
+                    viewport = viewport,
+                    destination = destination,
+                    route = selectedRoute,
+                    curves = curves,
+                    location = location,
+                    modifier = Modifier.weight(1f),
+                )
+                BenchWarning(bench, now)
+                Surface(tonalElevation = 2.dp) {
+                    if (marking != null && lease != null) Column(
+                        Modifier.fillMaxWidth().heightIn(max = panelMaxHeight)
+                            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        MarkBlindCurveControls(
+                            marking, account, lease, internetAvailable, resumed && entryIsCurrent(),
+                            locationAccess, gps, trip, { showLocation = true }, requestLocation,
+                            openPermissionSettings, onCancel = { draft = null }, onSaved = { message ->
+                                draft = null
+                                onCurveSaved(message)
+                            },
+                        )
+                    } else Column(
+                        Modifier.fillMaxWidth().heightIn(max = panelMaxHeight)
+                            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val status = when {
+                            accountState.expired -> "Session expired. Sign in again in Account."
+                            internet != InternetStatus.ONLINE && internet != InternetStatus.CHECKING ->
+                                "Network unavailable. Check your Wi-Fi or mobile data."
+                            backend != BackendStatus.ONLINE && backend != BackendStatus.CHECKING ->
+                                "Backend unavailable. See Connectivity in Settings."
+                            else -> null
+                        }
+                        status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (trip.ownsLocation && ordinary) TripCommunication(bench, now)
+                        if (trip.synthetic && trip.ownsLocation) {
+                            Text("Synthetic encounter demonstration")
+                            Button(onClick = endTrip) { Text("Stop demonstration") }
+                        } else {
+                            TripControls(
+                                trip, locationAccess, location.fix?.speedMetersPerSecond, tripNotificationsVisible,
+                                startTrip, endTrip, openPermissionSettings,
+                            )
+                        }
+                        if (ordinary && destination != null) {
+                            val blocked = routeBlockReason(
+                                accountState, internetAvailable, resumed, locationAccess.canTrack,
+                                location.fix != null, routeRequest != null, now - lastRequest < 10_000,
+                            )
+                            RouteControls(
+                                destination, selectedRoute, routeOptions.size, option,
+                                listOfNotNull(routeStatus.takeIf { it.isNotEmpty() }, blocked).distinct().joinToString(" "),
+                                canRequest = blocked == null,
+                                calculate = {
+                                    if (lease != null && account.isCurrent(lease) && entryIsCurrent()) mapLocation(
+                                        locationAccess, gps, trip, SystemClock.elapsedRealtimeNanos(),
+                                    ).fix?.position?.let {
+                                        markRequest()
+                                        preview = null
+                                        routeRequest = it
+                                    }
+                                },
+                                select = { selected -> preview = preview?.copy(selected = selected) },
+                                clear = clearDestination,
+                            )
+                        }
+                        if (ordinary) {
+                            HomeLocationControls(location, trip.ownsLocation, gps.active, enableLocation = {
+                                if (locationAccess == LocationAccess.BLOCKED) openPermissionSettings()
+                                else if (!locationAccess.canTrack) requestLocation()
+                                else if (showLocation) startDiagnostics()
+                                else showLocation = true
+                            }, { showLocation = false }, openDeviceLocationSettings)
+                            NearbyCurveSummary(curves, location)
+                            Text("Google receives the map area you view.", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                },
-                select = { selected -> preview = preview?.copy(selected = selected) },
-                clear = clearDestination,
-            )
-        }
-        OutlinedButton(
-            onClick = openSearch,
-            enabled = ordinary,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-        ) { Text("Search for a destination") }
-        if (ordinary && accountState.profile != null) {
-            OutlinedButton(onClick = openMarkCurve, modifier = Modifier.fillMaxWidth()) {
-                Text("Mark blind curve")
+                }
             }
         }
     }
@@ -400,6 +450,8 @@ private fun SettingsScreen(
     locationAccess: LocationAccess,
     gps: GpsDiagnostics,
     trip: TripState,
+    lanHost: String?,
+    changeLanHost: (String) -> Boolean,
     audioEnabled: Boolean,
     setAudioEnabled: (Boolean) -> Unit,
     requestLocation: () -> Unit,
@@ -427,7 +479,7 @@ private fun SettingsScreen(
         Text("Connectivity", style = MaterialTheme.typography.titleMedium)
         Text(internet.label())
         Text(backend.label)
-        Text("Vehicle communication unavailable.")
+        if (lanHost != null) LanHostSettings(lanHost, trip.ownsLocation, changeLanHost)
         TextButton(onClick = {
             context.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
         }) { Text("Wi-Fi settings") }

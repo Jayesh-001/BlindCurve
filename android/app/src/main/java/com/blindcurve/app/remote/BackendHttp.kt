@@ -37,9 +37,16 @@ class BackendResponse(val status: Int, val body: String, val retryAfterSeconds: 
 class BackendTransportException internal constructor(
     message: String,
     val requestMayHaveReachedServer: Boolean = true,
+    internal val tlsFailure: Boolean = false,
 ) : IOException(message)
 
-class BackendHttp(baseUrl: String, allowDebugLoopback: Boolean) {
+class BackendHttp internal constructor(
+    baseUrl: String,
+    allowDebugLoopback: Boolean,
+    private val lanTrust: BackendLanTrust?,
+) {
+    constructor(baseUrl: String, allowDebugLoopback: Boolean) : this(baseUrl, allowDebugLoopback, null)
+
     private val origin = parseOrigin(baseUrl, allowDebugLoopback)
     val configured: Boolean get() = origin != null
     val isDebugLoopback: Boolean get() = origin?.scheme == "http"
@@ -70,6 +77,10 @@ class BackendHttp(baseUrl: String, allowDebugLoopback: Boolean) {
                     connectionSpecs(listOf(ConnectionSpec.CLEARTEXT))
                 } else {
                     connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+                    lanTrust?.let {
+                        proxy(Proxy.NO_PROXY)
+                        sslSocketFactory(it.socketFactory, it.manager)
+                    }
                 }
             }
             .build()
@@ -80,6 +91,7 @@ class BackendHttp(baseUrl: String, allowDebugLoopback: Boolean) {
         bearer: String? = null,
         body: String? = null,
         maxBytes: Int = DEFAULT_MAX_BYTES,
+        delete: Boolean = false,
     ): BackendResponse {
         val origin = origin ?: throw BackendTransportException("Backend is unconfigured", false)
         val endpoint = path.substringBefore('?')
@@ -100,7 +112,7 @@ class BackendHttp(baseUrl: String, allowDebugLoopback: Boolean) {
             .header("Cache-Control", "no-store")
             .apply {
                 if (bearer != null) header("Authorization", "Bearer $bearer")
-                if (body != null) post(OneShotBody(body.toRequestBody(JSON)))
+                if (delete) this.delete() else if (body != null) post(OneShotBody(body.toRequestBody(JSON)))
             }
             .build()
 
@@ -113,7 +125,10 @@ class BackendHttp(baseUrl: String, allowDebugLoopback: Boolean) {
                 }
                 call.enqueue(object : Callback {
                     override fun onFailure(call: Call, e: IOException) {
-                        continuation.resumeWithException(exchange.failure("Backend request failed"))
+                        val failure = exchange.failure("Backend request failed")
+                        continuation.resumeWithException(BackendTransportException(
+                            "Backend request failed", failure.requestMayHaveReachedServer, e is javax.net.ssl.SSLException,
+                        ))
                     }
 
                     override fun onResponse(call: Call, response: Response) {

@@ -124,7 +124,7 @@ public class SecurityConfiguration {
                                 "/api/v1/blind-curve-marks")
                             .hasAnyRole("USER", "MODERATOR", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/mqtt/bench/scopes",
-                                "/api/v1/mqtt/bench/scopes/{scope}/join")
+                                "/api/v1/mqtt/bench/scopes/{scope}/join", "/api/v1/mqtt/bench/scopes/abandon")
                             .hasAnyRole("USER", "MODERATOR", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/mqtt/bench/scopes/{scope}/credentials")
                             .hasAnyRole("USER", "MODERATOR", "ADMIN")

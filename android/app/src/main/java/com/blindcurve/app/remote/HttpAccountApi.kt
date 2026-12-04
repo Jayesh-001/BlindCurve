@@ -29,6 +29,10 @@ internal class HttpAccountApi(private val http: BackendHttp) : AccountApi {
     override suspend fun request(path: String, access: String, body: String?, maxBytes: Int): BackendResponse =
         http.request(path, access, body, maxBytes)
 
+    override suspend fun revokeBench(scope: String, access: String) {
+        http.request("/mqtt/bench/scopes/$scope", access, delete = true)
+    }
+
     private fun refreshBody(token: String) = JSONObject().put("refreshToken", token).toString()
 
     private fun decodeTokens(result: BackendResponse): TokenPair {

@@ -22,7 +22,7 @@ class MqttBenchTransportTest {
     fun ineligibleTripStartsNoNetworkWork() = runBlocking {
         val states = mutableListOf<MqttBenchStatus>()
         MqttBenchTransport({ 0 }, { WALL_START }, { error("Ineligible connection") })
-            .run(credentials(), { false }, states::add)
+            .run(credentials(), { false }, publish = states::add)
         assertEquals(listOf(MqttBenchStatus.DISCONNECTED), states)
     }
 
@@ -32,7 +32,7 @@ class MqttBenchTransportTest {
         var eligible = true
         val states = mutableListOf<MqttBenchStatus>()
         MqttBenchTransport({ 0 }, { WALL_START }, { link }, pause = { eligible = false })
-            .run(credentials(), { eligible }, states::add)
+            .run(credentials(), { eligible }, publish = states::add)
         assertEquals(listOf(MqttBenchStatus.CONNECTING, MqttBenchStatus.AUTHENTICATED, MqttBenchStatus.DISCONNECTED), states)
         assertTrue(link.closed)
     }
@@ -60,7 +60,7 @@ class MqttBenchTransportTest {
         val transport = MqttBenchTransport({ 0 }, { WALL_START }, { attempts++; link }, pause = {
             link.state = BenchLinkState.REVOKED
         })
-        transport.run(credentials(), { true }, states::add)
+        transport.run(credentials(), { true }, publish = states::add)
         assertEquals(MqttBenchStatus.EXPIRED, states.last())
         assertEquals(1, attempts)
         assertTrue(link.closed)
@@ -72,7 +72,7 @@ class MqttBenchTransportTest {
         var attempts = 0
         val states = mutableListOf<MqttBenchStatus>()
         MqttBenchTransport({ 0 }, { WALL_START }, { attempts++; link })
-            .run(credentials(), { true }, states::add)
+            .run(credentials(), { true }, publish = states::add)
         assertEquals(listOf(MqttBenchStatus.CONNECTING, MqttBenchStatus.EXPIRED), states)
         assertEquals(1, attempts)
         assertTrue(link.closed)
@@ -82,7 +82,7 @@ class MqttBenchTransportTest {
     fun expiredLeaseNeverConnects() = runBlocking {
         val states = mutableListOf<MqttBenchStatus>()
         MqttBenchTransport({ 0 }, { WALL_START }, { error("Expired connection") })
-            .run(credentials(WALL_START), { true }, states::add)
+            .run(credentials(WALL_START), { true }, publish = states::add)
         assertEquals(listOf(MqttBenchStatus.EXPIRED), states)
     }
 
@@ -92,7 +92,7 @@ class MqttBenchTransportTest {
         var elapsed = 0L
         val states = mutableListOf<MqttBenchStatus>()
         MqttBenchTransport({ elapsed }, { WALL_START }, { link }, pause = { elapsed += it })
-            .run(credentials(WALL_START + 250), { true }, states::add)
+            .run(credentials(WALL_START + 250), { true }, publish = states::add)
         assertEquals(250L, elapsed)
         assertEquals(MqttBenchStatus.EXPIRED, states.last())
         assertTrue(link.closed)
@@ -111,7 +111,7 @@ class MqttBenchTransportTest {
             pauses.add(it)
             if (states.last() == MqttBenchStatus.AUTHENTICATED) eligible = false
         })
-        transport.run(credentials(), { eligible }, states::add)
+        transport.run(credentials(), { eligible }, publish = states::add)
         assertEquals(listOf(250L, 500L, 1000L, 2000L, 4000L, 4000L, 100L), pauses)
         assertEquals(6, states.count { it == MqttBenchStatus.UNAVAILABLE })
         assertEquals(7, links.size)
@@ -125,7 +125,7 @@ class MqttBenchTransportTest {
         MqttBenchTransport({ 0 }, { WALL_START }, {
             opened++
             Link { throw BenchUnavailable() }
-        }, pause = {}).run(credentials(), { true }, states::add)
+        }, pause = {}).run(credentials(), { true }, publish = states::add)
         assertEquals(12, opened)
         assertEquals(MqttBenchStatus.RETRY_LIMIT, states.last())
     }
@@ -136,8 +136,22 @@ class MqttBenchTransportTest {
         val link = Link()
         val states = mutableListOf<MqttBenchStatus>()
         MqttBenchTransport({ tick }, { WALL_START }, { link }, pause = { tick-- })
-            .run(credentials(), { true }, states::add)
+            .run(credentials(), { true }, publish = states::add)
         assertEquals(MqttBenchStatus.EXPIRED, states.last())
+        assertTrue(link.closed)
+    }
+
+    @Test
+    fun observedRevocationDuringFailedTickIsTerminal() = runBlocking {
+        val link = Link()
+        val states = mutableListOf<MqttBenchStatus>()
+        var opened = 0
+        MqttBenchTransport({ 0 }, { WALL_START }, { opened++; link }, pause = {})
+            .run(credentials(), { true }, onTick = {
+                link.state = BenchLinkState.REVOKED
+                throw BenchUnavailable()
+            }, onDisconnect = { assertEquals(MqttBenchStatus.EXPIRED, states.last()) }, publish = states::add)
+        assertEquals(1, opened)
         assertTrue(link.closed)
     }
 

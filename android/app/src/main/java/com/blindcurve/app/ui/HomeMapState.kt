@@ -10,7 +10,15 @@ import com.blindcurve.app.domain.LocationFix
 import com.blindcurve.app.domain.TripState
 import kotlin.math.log2
 
-internal enum class MapAvailability { DISABLED, UNCONFIGURED, CHECKING, OFFLINE, AVAILABLE }
+internal enum class MapAvailability {
+    DISABLED, UNCONFIGURED, CHECKING, OFFLINE, AVAILABLE;
+
+    fun canRender(hasCachedMarks: Boolean): Boolean = when (this) {
+        AVAILABLE -> true
+        CHECKING, OFFLINE -> hasCachedMarks
+        DISABLED, UNCONFIGURED -> false
+    }
+}
 
 internal fun mapAvailability(configured: Boolean, internet: InternetStatus, synthetic: Boolean): MapAvailability =
     when {
@@ -100,7 +108,7 @@ internal class MapCameraPolicy(private val followChanged: (Boolean) -> Unit = {}
     fun location(point: GeoPoint?, keepInView: Boolean): LocationCameraAction {
         if (point == null) return LocationCameraAction.HOLD
         if (!positioned) {
-            recenter(point)
+            positioned = true
             return LocationCameraAction.INITIALIZE
         }
         return if (following || keepInView) LocationCameraAction.FOLLOW else LocationCameraAction.HOLD

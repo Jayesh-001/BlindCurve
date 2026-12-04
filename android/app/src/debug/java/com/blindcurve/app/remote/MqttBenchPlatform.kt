@@ -4,6 +4,8 @@ import android.content.Context
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
+import java.net.URI
+import java.util.concurrent.ArrayBlockingQueue
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
@@ -29,18 +31,32 @@ import org.eclipse.paho.mqttv5.common.MqttMessage
 import org.eclipse.paho.mqttv5.common.packet.MqttProperties
 
 private const val BENCH_CA = "mqtt-bench-ca.pem"
-private const val BROKER = "ssl://127.0.0.1:8883"
 
-internal fun mqttBenchPlatform(context: Context): ((BenchCredentials) -> BenchLink)? {
+
+internal fun mqttBenchPlatform(context: Context, backendOrigin: String?): ((BenchCredentials) -> BenchLink)? {
+    val lan = hasLanAssets(context)
+    val endpoint = if (lan) {
+        URI(backendOrigin?.let(LanEndpoints::fromHttps)?.mqtt ?: return null)
+    } else try {
+        URI(context.assets.open("mqtt-bench-endpoint.txt").bufferedReader().use { it.readText().trim() })
+    } catch (_: IOException) {
+        URI("ssl://127.0.0.1:8883")
+    } catch (_: java.net.URISyntaxException) {
+        return null
+    }
+    if (endpoint.scheme != "ssl" || endpoint.host == null || endpoint.port !in 1..65535 ||
+        endpoint.userInfo != null || endpoint.path.isNotEmpty() || endpoint.query != null || endpoint.fragment != null
+    ) return null
+    val caAsset = if (lan) LAN_MQTT_CA else BENCH_CA
     val hasBenchCa = try {
-        context.assets.list("")?.contains(BENCH_CA) == true
+        context.assets.list("")?.contains(caAsset) == true
     } catch (_: IOException) {
         false
     }
     if (!hasBenchCa) return null
     return { credentials ->
         try {
-            PahoBenchLink(credentials, benchSockets(context))
+            PahoBenchLink(credentials, endpoint.toString(), benchTrust(context, caAsset).socketFactory)
         } catch (_: GeneralSecurityException) {
             throw BenchUnavailable()
         } catch (_: MqttException) {
@@ -49,8 +65,17 @@ internal fun mqttBenchPlatform(context: Context): ((BenchCredentials) -> BenchLi
     }
 }
 
-private fun benchSockets(context: Context): SSLSocketFactory {
-    val ca = context.assets.open(BENCH_CA).use {
+private const val LAN_MQTT_CA = "lan-mqtt-ca.pem"
+private const val LAN_REST_CA = "lan-rest-ca.pem"
+
+private fun hasLanAssets(context: Context) =
+    context.assets.list("")?.any { it == LAN_MQTT_CA || it == LAN_REST_CA } == true
+
+internal fun debugBackendTrust(context: Context): BackendLanTrust? =
+    if (hasLanAssets(context)) benchTrust(context, LAN_REST_CA) else null
+
+private fun benchTrust(context: Context, caAsset: String): BackendLanTrust {
+    val ca = context.assets.open(caAsset).use {
         CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate
     }
     ca.checkValidity()
@@ -62,16 +87,21 @@ private fun benchSockets(context: Context): SSLSocketFactory {
     val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
         init(trust)
     }
-    return SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }.socketFactory
+    val manager = managers.trustManagers.filterIsInstance<javax.net.ssl.X509TrustManager>().single()
+    return BackendLanTrust(SSLContext.getInstance("TLS").apply {
+        init(null, arrayOf(manager), null)
+    }.socketFactory, manager)
 }
 
 private class PahoBenchLink(
     private val credentials: BenchCredentials,
+    endpoint: String,
     factory: SSLSocketFactory,
 ) : BenchLink {
     private val sockets = TripSocketFactory(factory)
     private val revoked = AtomicBoolean()
-    private val client = MqttAsyncClient(BROKER, credentials.username, MemoryPersistence()).apply {
+    private val inbox = ArrayBlockingQueue<BenchPacket>(16)
+    private val client = MqttAsyncClient(endpoint, credentials.username, MemoryPersistence()).apply {
         setCallback(object : MqttCallback {
             override fun disconnected(response: MqttDisconnectResponse) {
                 if (benchAuthorizationEnded(response.returnCode)) revoked.set(true)
@@ -82,8 +112,10 @@ private class PahoBenchLink(
             }
 
             override fun messageArrived(topic: String, message: MqttMessage) {
-                // No authenticated physical clock calibration or eligible live geometry is available.
-                // All peer data is discarded here and cannot reach the location or advisory path.
+                val payload = message.payload
+                if (topic == credentials.peerTopic && !message.isRetained && message.qos == 0 &&
+                    payload.size in 1..2048
+                ) inbox.offer(BenchPacket(topic, payload.copyOf()))
             }
 
             override fun deliveryComplete(token: IMqttToken) = Unit
@@ -137,6 +169,22 @@ private class PahoBenchLink(
         revoked.get() -> BenchLinkState.REVOKED
         client.isConnected -> BenchLinkState.CONNECTED
         else -> BenchLinkState.INTERRUPTED
+    }
+
+    override fun receive(): BenchPacket? = inbox.poll()
+
+    override suspend fun send(payload: ByteArray) {
+        try {
+            runInterruptible {
+                val properties = MqttProperties().apply { messageExpiryInterval = 1L }
+                client.publish("bc/v1/${credentials.scope}/${credentials.origin}",
+                    MqttMessage(payload, 0, false, properties))
+                    .waitForCompletion(500)
+            }
+        } catch (error: MqttException) {
+            if (benchAuthorizationEnded(error.reasonCode) || revoked.get()) throw BenchRejected()
+            throw BenchUnavailable()
+        }
     }
 
     override fun close() {

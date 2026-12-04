@@ -25,6 +25,12 @@ class MqttBenchController {
         return enrollment.create(jwt, request.publicKey());
     }
 
+    @PostMapping("/abandon")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void abandon(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Create request) {
+        enrollment.abandon(jwt, request.publicKey());
+    }
+
     @PostMapping("/{scope}/join")
     Credential join(@AuthenticationPrincipal Jwt jwt, @PathVariable @Pattern(regexp = MqttBenchLeases.IDENTIFIER)
             String scope, @Valid @RequestBody Join request) {

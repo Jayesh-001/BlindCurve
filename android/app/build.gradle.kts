@@ -1,3 +1,4 @@
+import java.net.URI
 import java.io.StringReader
 import java.util.Properties
 
@@ -50,6 +51,10 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField(
+            "boolean", "BC_GOOGLE_MAP_PIN_PERSISTENCE",
+            providers.environmentVariable("BC_GOOGLE_MAP_PIN_PERSISTENCE").orNull.equals("true", ignoreCase = true).toString(),
+        )
         buildConfigField("String", "BC_BACKEND_URL", javaStringLiteral(backendUrl.orElse("").get()))
     }
 
@@ -119,3 +124,20 @@ dependencies {
 
 android.sourceSets.getByName("test").resources.srcDir("../../simulation/scenarios")
 android.sourceSets.getByName("debug").assets.srcDir("../../simulation/scenarios/signed-encounter")
+
+providers.environmentVariable("BC_LAN_PUBLIC_ASSETS").orNull?.let { path ->
+    val assets = file(path)
+    val certificateNames = listOf("lan-mqtt-ca.pem", "lan-rest-ca.pem")
+    require(assets.listFiles()?.map { it.name }?.toSet() == certificateNames.toSet()) {
+        "LAN assets must contain only the two public CAs."
+    }
+    val certificate = Regex("""\s*-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*""")
+    certificateNames.forEach { name ->
+        require(assets.resolve(name).readText().matches(certificate)) { "Expected a single public certificate in $name." }
+    }
+    val rest = URI(backendUrl.get())
+    require(rest.scheme == "https" && rest.host != null && rest.port == 8443 &&
+        rest.userInfo == null && rest.path.isEmpty() && rest.query == null && rest.fragment == null
+    ) { "LAN assets require an HTTPS address on port 8443." }
+    android.sourceSets.getByName("debug").assets.srcDir(assets)
+}

@@ -83,6 +83,12 @@ final class MqttBenchLeases {
         }
     }
 
+    private final long telemetryStart = System.nanoTime();
+
+    private long telemetryMillis() {
+        return 1000 + java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - telemetryStart);
+    }
+
     synchronized Invitation create(Authority owner, String publicKey) {
         var now = clock.instant();
         pruneExpired(now);
@@ -128,7 +134,7 @@ final class MqttBenchLeases {
         Scope active = new Scope(scope, creator, peer, null, expiry);
         publish(active);
         scopes.put(scope, active);
-        return active.credentialsFor(peer);
+        return active.credentialsFor(peer, telemetryMillis(), clock.millis());
     }
 
     synchronized Credential credentials(String scope, Authority authority) {
@@ -141,7 +147,14 @@ final class MqttBenchLeases {
         if (enrollment.peer == null) {
             throw new ApiFailure(HttpStatus.CONFLICT, "Waiting for the other bench participant.");
         }
-        return enrollment.credentialsFor(member);
+        return enrollment.credentialsFor(member, telemetryMillis(), clock.millis());
+    }
+
+    synchronized void abandon(Authority authority, String publicKey) {
+        var pending = scopes.values().stream().filter(scope -> scope.peer == null
+                && scope.creator.authority.familyId().equals(authority.familyId())
+                && scope.creator.publicKey.equals(publicKey)).findFirst();
+        pending.ifPresent(this::revoke);
     }
 
     synchronized void revoke(String scope, Authority authority) {
@@ -313,7 +326,7 @@ final class MqttBenchLeases {
         @Override public String toString() { return "MQTT bench invitation"; }
     }
     record Credential(String scope, String origin, String peerOrigin, String username, String password,
-            long expiresAt, String peerPublicKey) {
+            long expiresAt, String peerPublicKey, long serverTime, long remainingMillis) {
         @Override public String toString() { return "MQTT bench credential"; }
     }
 
@@ -331,10 +344,10 @@ final class MqttBenchLeases {
             return peer != null && peer.authority.familyId().equals(familyId) ? peer : null;
         }
 
-        Credential credentialsFor(Member member) {
+        Credential credentialsFor(Member member, long serverTime, long unixNow) {
             Member other = member == creator ? peer : creator;
             return new Credential(id, member.origin, other.origin, id + "." + member.origin,
-                    member.password, expiry.toEpochMilli(), other.publicKey);
+                    member.password, expiry.toEpochMilli(), other.publicKey, serverTime, expiry.toEpochMilli() - unixNow);
         }
     }
 }
