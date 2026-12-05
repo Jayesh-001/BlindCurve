@@ -1,5 +1,7 @@
 # Phadi Maps operator handoff
 
+For the architecture at `f568ee0`, see [system architecture](01-SYSTEM-ARCHITECTURE.md), [application internals](02-APPLICATION-INTERNALS.md) and [network and communication](03-NETWORK-AND-COMMUNICATION.md). These guides identify current executable paths and the boundaries of retained historical features. Continue with the handset and hotspot checks below for runtime acceptance.
+
 ## Verify Home map marking on the OnePlus
 
 In normal Windows PowerShell, rebuild the hotspot APK using the same certificate directory as the installed build. Pass the same custom directory if one was used previously.

@@ -1,5 +1,9 @@
 # Progress
 
+## Current architecture documentation
+
+The current system, application and network guides trace the clean `f568ee0` source snapshot through Android entry points and variants, Spring registration, persistence and hotspot commissioning. They document real handset tracking, opt-in synthetic exchange, local replay and retained legacy REST reachability. Three independent Goldfish reviews completed and the documentation findings were resolved against source. This checkpoint supplies documentation and source evidence. Current handset layout/save, two-phone communication, physical cue acceptance and D18 remain open. See [system architecture](01-SYSTEM-ARCHITECTURE.md), [application internals](02-APPLICATION-INTERNALS.md), [network and communication](03-NETWORK-AND-COMMUNICATION.md) and [review record](designs/current-architecture-review.md).
+
 ## Keyboard and coordinate copying
 
 MainActivity uses adjustResize. The navigation layout consumes the Scaffold padding and applies keyboard insets once. Search, account, settings and marking fields scroll inside the resulting viewport and bring focused fields into view. The marking panel can occupy the available space above the keyboard while the existing Home map remains mounted. Dismissing the keyboard restores the normal panel size.
